@@ -28,7 +28,8 @@ description: "SDLC projesinde mevcut koddan sistemin bugün ne yaptığını anl
 ## Adımlar
 
 1. Önce sor: "Mevcut koddan sistemin bugün ne yaptığını anlatan bir doküman çıkarayım mı? Kodda hiçbir şey
-   değişmeyecek." Kullanıcı istemezse dur.
+   değişmeyecek." Kullanıcı istemezse yeni değişikliklerin ancak bu doküman yazıldıktan sonra
+   başlayabileceğini sade dille söyle ve bir sonraki istekte yeniden öner; o zamana kadar CR açma.
 2. Ana sürüme doğrudan kayıt yapılamadığı için bu iş de bir değişiklik talebi olarak yürür:
    `node "<eklenti>/bin/sdlc.mjs" new-cr --baseline` çalıştır (çıktıda `number`, `branch`, `docPath`).
    Bu bayrak yalnızca baseline henüz doldurulmamışken çalışır. BRD'den türet modunda BRD olduğu için normal
