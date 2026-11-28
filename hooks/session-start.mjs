@@ -2,9 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../lib/config.mjs';
-import { currentBranch } from '../lib/git.mjs';
 import { toplevelOf, sdlcRootOf } from '../lib/project.mjs';
-import { crNumberFromBranch, findCrDoc, readStatus } from '../lib/analysis.mjs';
+import { crState } from '../lib/cr.mjs';
 
 // Oturum başlangıcında stdout, Claude'un bağlamına eklenir. Asla hata ile çıkmaz.
 function buildContext() {
@@ -24,21 +23,8 @@ function buildContext() {
   } catch (e) {
     projectNote = `(ayar dosyası okunamadı: ${e.message})`;
   }
-  const branch = currentBranch(root);
-  const nnn = crNumberFromBranch(branch);
-  let crLine = 'Aktif CR yok';
-  if (nnn !== null) {
-    const doc = findCrDoc(root, nnn);
-    let status = null;
-    if (doc !== null) {
-      try {
-        status = readStatus(fs.readFileSync(doc, 'utf8'));
-      } catch {
-        status = null;
-      }
-    }
-    crLine = `Aktif CR: CR-${nnn} — durum: ${status ?? 'bilinmiyor'}`;
-  }
+  const { branch, number, status } = crState(root);
+  const crLine = number === null ? 'Aktif CR yok' : `Aktif CR: CR-${number} — durum: ${status ?? 'bilinmiyor'}`;
   const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   return [
     '[sdlc] Bu proje SDLC sürecine tabi.',

@@ -112,7 +112,7 @@ test('skill\'lerde anılan her sdlc.mjs alt komutu ve bayrağı CLI\'de var', ()
 });
 
 test('skill\'lerde alıntılanan hook mesajları hook kaynaklarında birebir var', () => {
-  const hooks = ['hooks/guard-commit.mjs', 'hooks/guard-edit.mjs', 'hooks/session-start.mjs'].map(read).join('\n');
+  const hooks = ['hooks/guard-commit.mjs', 'hooks/guard-edit.mjs', 'hooks/session-start.mjs', 'lib/cr.mjs'].map(read).join('\n');
   for (const name of SKILLS) {
     for (const m of skill(name).matchAll(/^> "(.+)"$/gm)) {
       const fixed = m[1].split('<NNN>');

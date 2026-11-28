@@ -4,6 +4,7 @@ import { parseGitOps } from '../lib/commands.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { toplevelOf, sdlcRootOf } from '../lib/project.mjs';
 import { runCommand } from '../lib/run.mjs';
+import { approvalError, crState } from '../lib/cr.mjs';
 import {
   currentBranch, stagedFiles, trackedModifiedFiles, untrackedFiles, unpushedFiles, isDocsPath,
 } from '../lib/git.mjs';
@@ -85,7 +86,11 @@ for (const op of ops) {
     }
     if (op.op === 'commit') {
       const files = new Set([...stagedFiles(root), ...trackedModifiedFiles(root), ...untrackedFiles(root)]);
-      if (files.size > 0 && !allDocs([...files])) gate(root, 'commit');
+      if (files.size > 0 && !allDocs([...files])) {
+        const err = approvalError(crState(root));
+        if (err !== null) block(err);
+        gate(root, 'commit');
+      }
     } else if (op.op === 'push') {
       const files = unpushedFiles(root);
       if (files.length > 0 && !allDocs(files)) gate(root, 'push');

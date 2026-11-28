@@ -24,6 +24,16 @@ function setTest(root, cmd) {
 }
 const FAIL = 'node -e "process.exit(1)"';
 
+// cr/NNN-ad branch'i ve verilen durumda, commit edilmiş CR dokümanı olan SDLC deposu.
+function crRepo(branch = 'cr/001-a', status = 'Onaylandı') {
+  const root = makeTempRepo({ branch });
+  const nnn = /^cr\/(\d{3})-/.exec(branch)[1];
+  write(root, `docs/analysis/cr/CR-${nnn}-a.md`, `# CR-${nnn}\n\nDurum: ${status}\n`);
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'cr dokümanı');
+  return root;
+}
+
 test('SDLC olmayan repoda main commit -> 0', () => {
   const root = makeTempRepo({ sdlc: false });
   assert.equal(bash(root, 'git commit -m x').code, 0);
@@ -39,7 +49,7 @@ test('SDLC repoda main commit/merge -> 2, push -> 0', () => {
 });
 
 test('sadece docs staged -> testler başarısız olsa da 0', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   setTest(root, 'exit 1');
   write(root, 'docs/a.md');
   git(root, 'add', '-A');
@@ -47,7 +57,7 @@ test('sadece docs staged -> testler başarısız olsa da 0', () => {
 });
 
 test('kod staged + başarısız test -> 2; başarılı -> 0', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   write(root, 'src/a.js');
   git(root, 'add', '-A');
   setTest(root, FAIL);
@@ -59,7 +69,7 @@ test('kod staged + başarısız test -> 2; başarılı -> 0', () => {
 });
 
 test('-am ile değiştirilmiş kod + başarısız test -> 2', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   write(root, 'src/a.js');
   git(root, 'add', '-A');
   git(root, 'commit', '-qm', 'kod');
@@ -69,27 +79,27 @@ test('-am ile değiştirilmiş kod + başarısız test -> 2', () => {
 });
 
 test('zincir: add -A && commit, izlenmeyen kod + başarısız test -> 2 (R6)', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   setTest(root, FAIL);
   write(root, 'src/yeni.js');
   assert.equal(bash(root, 'git add -A && git commit -m x').code, 2);
 });
 
 test('sadece izlenmeyen docs + başarısız test -> 0', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   setTest(root, FAIL);
   write(root, 'docs/yeni.md');
   assert.equal(bash(root, 'git add -A && git commit -m x').code, 0);
 });
 
 test('aday dosya yoksa -> 0', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   setTest(root, FAIL);
   assert.equal(bash(root, 'git commit -m x').code, 0);
 });
 
 test('tırnak içi ; ile tek commit işlemi', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   setTest(root, FAIL);
   write(root, 'docs/a.md');
   // push parse edilseydi unpushed (kod içeren) dosyalar yüzünden 2 olurdu
@@ -97,7 +107,7 @@ test('tırnak içi ; ile tek commit işlemi', () => {
 });
 
 test('push: kod unpushed + başarısız test -> 2 ve push mesajı; docs -> 0', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   write(root, 'src/a.js');
   git(root, 'add', '-A');
   git(root, 'commit', '-qm', 'kod');
@@ -105,7 +115,7 @@ test('push: kod unpushed + başarısız test -> 2 ve push mesajı; docs -> 0', (
   const r = bash(root, 'git push origin cr/001-a');
   assert.equal(r.code, 2);
   assert.match(r.stderr, /Testler başarısız, push engellendi\./);
-  const root2 = makeTempRepo({ branch: 'cr/002-b' });
+  const root2 = crRepo('cr/002-b');
   write(root2, 'docs/a.md');
   git(root2, 'add', '-A');
   git(root2, 'commit', '-qm', 'doc');
@@ -115,7 +125,7 @@ test('push: kod unpushed + başarısız test -> 2 ve push mesajı; docs -> 0', (
 });
 
 test('stderr çıktının son 40 satırını içerir', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   setTest(root, `node -e "for(let i=1;i<=100;i++)console.log('satir'+i);process.exit(1)"`);
   write(root, 'src/a.js');
   const r = bash(root, 'git add -A && git commit -m x');
@@ -126,7 +136,7 @@ test('stderr çıktının son 40 satırını içerir', () => {
 });
 
 test('bozuk config + commit -> 2', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   fs.writeFileSync(path.join(root, '.sdlc', 'config.json'), '{bozuk');
   const r = bash(root, 'git commit -m x');
   assert.equal(r.code, 2);
@@ -151,7 +161,7 @@ test('farklı cwd ile çalıştırılabilir', () => {
 });
 
 test('iç içe SDLC dışı repo -> 0', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   setTest(root, FAIL);
   const nested = path.join(root, 'vendor', 'lib');
   fs.mkdirSync(nested, { recursive: true });
@@ -161,7 +171,7 @@ test('iç içe SDLC dışı repo -> 0', () => {
 });
 
 test('SDLC dışı cwd: cd <kök> && commit ve git -C <kök> commit -> 2', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   setTest(root, FAIL);
   write(root, 'src/a.js');
   const other = makeTempRepo({ sdlc: false });
@@ -171,7 +181,7 @@ test('SDLC dışı cwd: cd <kök> && commit ve git -C <kök> commit -> 2', () =>
 });
 
 test('SDLC cwd ama komut başka repoya gidiyor -> 0', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   setTest(root, FAIL);
   write(root, 'src/a.js');
   const other = makeTempRepo({ sdlc: false });
@@ -181,7 +191,7 @@ test('SDLC cwd ama komut başka repoya gidiyor -> 0', () => {
 });
 
 test('alt dizin cwd: izlenmeyen kod yine yakalanır; izlenmeyen docs -> 0', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   setTest(root, FAIL);
   write(root, 'docs/x.md');
   write(root, 'src/a.js');
@@ -191,7 +201,7 @@ test('alt dizin cwd: izlenmeyen kod yine yakalanır; izlenmeyen docs -> 0', () =
 });
 
 test('bash -c, cherry-pick ve main kuralı', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   setTest(root, FAIL);
   write(root, 'src/a.js');
   assert.equal(bash(root, 'bash -c "git commit -am x"').code, 2);
@@ -201,7 +211,7 @@ test('bash -c, cherry-pick ve main kuralı', () => {
 });
 
 test('var olmayan dizin: mkdir && cd ve başarısız cd -> 2', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   setTest(root, FAIL);
   write(root, 'src/a.js');
   assert.equal(bash(root, 'mkdir -p newdir && cd newdir && git add -A && git commit -m x').code, 2);
@@ -210,7 +220,7 @@ test('var olmayan dizin: mkdir && cd ve başarısız cd -> 2', () => {
 });
 
 test('cd boru hattında kalıcı değil -> 2', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   setTest(root, FAIL);
   write(root, 'src/a.js');
   const other = makeTempRepo({ sdlc: false });
@@ -219,7 +229,7 @@ test('cd boru hattında kalıcı değil -> 2', () => {
 });
 
 test('başarısız cd: var olmayan dizin SDLC dışı repo altında -> cwd projesi kapıda', () => {
-  const root = makeTempRepo({ branch: 'cr/001-a' });
+  const root = crRepo('cr/001-a');
   setTest(root, FAIL);
   write(root, 'src/a.js');
   const other = makeTempRepo({ sdlc: false });
@@ -227,4 +237,32 @@ test('başarısız cd: var olmayan dizin SDLC dışı repo altında -> cwd proje
   assert.equal(bash(root, `cd ${other}/nope || git commit -am x`).code, 2);
   assert.equal(bash(root, `cd ${other} && git commit -am x`).code, 0);
   assert.equal(bash(root, `{ cd ${other}; } | true; git commit -am x`).code, 2);
+});
+
+test('onay kapısı: Taslak CR\'de kod commit -> 2, docs -> 0; onaylıda -> 0', () => {
+  const root = crRepo('cr/001-a', 'Taslak');
+  write(root, 'src/a.js');
+  const r = bash(root, 'git add -A && git commit -m x');
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /CR-001 analizi henüz onaylanmadı\. Kod yazmadan önce kullanıcının analizi onaylaması gerekiyor\./);
+  fs.rmSync(path.join(root, 'src'), { recursive: true });
+  write(root, 'docs/not.md');
+  assert.equal(bash(root, 'git add -A && git commit -m x').code, 0);
+  const ok = crRepo('cr/002-b', 'Geliştirmede');
+  write(ok, 'src/a.js');
+  assert.equal(bash(ok, 'git add -A && git commit -m x').code, 0);
+});
+
+test('onay kapısı: CR dışı branch veya dokümansız CR branch\'inde kod commit -> 2', () => {
+  const root = makeTempRepo({ branch: 'ozellik/x' });
+  write(root, 'src/a.js');
+  const r = bash(root, 'git add -A && git commit -m x');
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /Kod değişikliği için önce bir CR açılmalı \(sdlc new-cr\)\./);
+  write(root, 'docs/a.md');
+  fs.rmSync(path.join(root, 'src'), { recursive: true });
+  assert.equal(bash(root, 'git add -A && git commit -m x').code, 0);
+  const nodoc = makeTempRepo({ branch: 'cr/003-c' });
+  write(nodoc, 'src/a.js');
+  assert.match(bash(nodoc, 'git commit -am x').stderr, /CR-003 analizi henüz onaylanmadı/);
 });

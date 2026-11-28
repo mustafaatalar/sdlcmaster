@@ -6,18 +6,17 @@ import { initProject } from '../lib/init.mjs';
 import {
   APPROVED_STATUSES,
   checkAcCoverage,
-  crNumberFromBranch,
-  findCrDoc,
   nextCrNumber,
   readStatus,
   setStatus,
   slugify,
   upsertIndexRow,
 } from '../lib/analysis.mjs';
-import { branchNames, currentBranch, gitRun, userName } from '../lib/git.mjs';
+import { branchNames, gitRun, userName } from '../lib/git.mjs';
 import { findProjectRoot, loadConfig } from '../lib/config.mjs';
 import { runCommand } from '../lib/run.mjs';
 import { appendLesson } from '../lib/lessons.mjs';
+import { crState } from '../lib/cr.mjs';
 import { fileURLToPath } from 'node:url';
 
 class CliError extends Error {}
@@ -82,15 +81,12 @@ function hasOriginMain(root) {
   return gitRun(root, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main']).ok;
 }
 
-// Mevcut branch'in CR bilgisi: { branch, number, docPath (mutlak), slug } veya null.
+// Mevcut branch'in CR bilgisi: { branch, cr: { number, docPath (mutlak), slug, status } | null }.
 function currentCr(root) {
-  const branch = currentBranch(root);
-  const number = crNumberFromBranch(branch);
-  if (!number) return { branch, cr: null };
-  const docPath = findCrDoc(root, number);
-  if (!docPath) return { branch, cr: null };
+  const { branch, number, docPath, status } = crState(root);
+  if (number === null || docPath === null) return { branch, cr: null };
   const slug = path.basename(docPath, '.md').replace(/^CR-\d{3}-?/, '');
-  return { branch, cr: { number, docPath, slug } };
+  return { branch, cr: { number, docPath, slug, status } };
 }
 
 function requireCr(root, hint) {
@@ -222,7 +218,7 @@ function cmdStatus(_args, cwd) {
     cr: cr && {
       number: cr.number,
       docPath: rel(root, cr.docPath),
-      status: readStatus(fs.readFileSync(cr.docPath, 'utf8')),
+      status: cr.status,
     },
   };
 }

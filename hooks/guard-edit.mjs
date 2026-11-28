@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { currentBranch, isDocsPath } from '../lib/git.mjs';
-import { crNumberFromBranch, findCrDoc, readStatus, APPROVED_STATUSES } from '../lib/analysis.mjs';
+import { isDocsPath } from '../lib/git.mjs';
+import { approvalError, crState } from '../lib/cr.mjs';
 import { nearestExistingDir, toplevelOf, sdlcRootOf } from '../lib/project.mjs';
 
 function block(msg) {
@@ -101,20 +101,6 @@ if (rel === '' || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel))
 if (rel === '.git' || rel.startsWith('.git/')) process.exit(0);
 if (isDocsPath(rel)) process.exit(0);
 
-const branch = currentBranch(toplevel);
-const nnn = crNumberFromBranch(branch);
-if (nnn === null) block('Kod değişikliği için önce bir CR açılmalı (sdlc new-cr).');
-
-let status = null;
-const doc = findCrDoc(toplevel, nnn);
-if (doc !== null) {
-  try {
-    status = readStatus(fs.readFileSync(doc, 'utf8'));
-  } catch {
-    status = null;
-  }
-}
-if (status === null || !APPROVED_STATUSES.includes(status)) {
-  block(`CR-${nnn} analizi henüz onaylanmadı. Kod yazmadan önce kullanıcının analizi onaylaması gerekiyor.`);
-}
+const err = approvalError(crState(toplevel));
+if (err !== null) block(err);
 process.exit(0);
