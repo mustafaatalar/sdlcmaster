@@ -42,8 +42,11 @@ description: "Bir projeyi ekip SDLC sürecine hazırlar: gerekirse sürüm takib
      "no test specified" satırı test sayılmaz).
    - `*.sln` / `*.csproj` ve bir test projesi (xunit, nunit, mstest, `Microsoft.NET.Test.Sdk`) → `dotnet test`.
    - `pytest.ini`, `pyproject.toml` içinde pytest veya `test_*.py` dosyaları → `python -m pytest`.
-   - `go.mod` → `go test ./...`; `pom.xml` → `mvn test`; Gradle → `./gradlew test`; `Cargo.toml` → `cargo test`.
+   - `go.mod` → `go test ./...`; `pom.xml` → `mvn test`; Gradle → `gradle test`; `Cargo.toml` → `cargo test`.
    Komutu bir kez çalıştır. Testlerin bulunduğu klasörleri de not et.
+   - Komut hem bash'te hem Windows cmd.exe'de çalışmalı (Git Bash bulunamazsa testler cmd.exe ile çalışır):
+     tek tırnak, `./` ile başlayan yollar, `VAR=değer komut` ve `export` kullanma; gerekirse komutu
+     `npm test` gibi bir betik içine al. Gradle'da `gradle test` tercih et.
    - Testler başarısızsa kullanıcıya sade dille anlat (hangi davranışlar bozuk görünüyor) ve kurulumdan önce
      yol üzerinde anlaş: önerilen yol, kullanıcı onayıyla testleri kurulum değişiklik talebinde (CR-000)
      düzeltmektir; aksi halde kod kayıtları ve ana sürüme alma engellenir.

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseGitOps } from '../lib/commands.mjs';
 import { loadConfig } from '../lib/config.mjs';
-import { toplevelOf, sdlcRootOf } from '../lib/project.mjs';
+import { fromGitBashPath, toplevelOf, sdlcRootOf } from '../lib/project.mjs';
 import { runCommand } from '../lib/run.mjs';
 import { approvalError, crState } from '../lib/cr.mjs';
 import {
@@ -27,7 +27,7 @@ if (typeof command !== 'string') process.exit(0);
 const ops = parseGitOps(command);
 if (ops.length === 0) process.exit(0);
 
-const baseCwd = input.cwd || process.cwd();
+const baseCwd = fromGitBashPath(input.cwd || process.cwd());
 const PUSH_MAIN_MSG = "main'e doğrudan push yapılamaz; birleştirme 'sdlc merge' ile yapılır.";
 const MAIN_MSG = "main branch'ine doğrudan commit/merge yapılamaz. Değişiklikler cr/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur.";
 
@@ -60,7 +60,7 @@ function opDir(op) {
   let cur = path.resolve(baseCwd);
   let missing = false;
   for (const d of op.dirs) {
-    cur = path.resolve(cur, d);
+    cur = path.resolve(cur, fromGitBashPath(d));
     if (!fs.existsSync(cur)) missing = true;
   }
   return { cur, missing };
