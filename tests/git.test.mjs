@@ -1,0 +1,96 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { makeTempRepo, git } from './helpers.mjs';
+import {
+  currentBranch, stagedFiles, trackedModifiedFiles, unpushedFiles, branchNames, userName, isDocsPath,
+} from '../lib/git.mjs';
+
+function write(root, rel, content = 'x') {
+  const p = path.join(root, rel);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, content);
+}
+
+test('currentBranch branch adını döner, detached ve repo dışında null', () => {
+  const root = makeTempRepo();
+  assert.equal(currentBranch(root), 'main');
+  git(root, 'checkout', '-b', 'cr/001-a');
+  assert.equal(currentBranch(root), 'cr/001-a');
+  git(root, 'checkout', '--detach');
+  assert.equal(currentBranch(root), null);
+  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-git-')));
+  assert.equal(currentBranch(outside), null);
+  assert.deepEqual(stagedFiles(outside), []);
+  assert.deepEqual(unpushedFiles(outside), []);
+  assert.deepEqual(branchNames(outside), []);
+});
+
+test('stagedFiles ve trackedModifiedFiles doğru listeler', () => {
+  const root = makeTempRepo();
+  write(root, 'a.txt', '1');
+  write(root, 'src/b.txt', '1');
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'ekle');
+  write(root, 'a.txt', '2');
+  write(root, 'src/b.txt', '2');
+  git(root, 'add', 'src/b.txt');
+  assert.deepEqual(stagedFiles(root), ['src/b.txt']);
+  assert.deepEqual(trackedModifiedFiles(root), ['a.txt']);
+});
+
+test('branchNames yerel ve uzak branchleri öneksiz verir', () => {
+  const root = makeTempRepo();
+  git(root, 'branch', 'cr/002-y');
+  git(root, 'update-ref', 'refs/remotes/origin/cr/007-x', 'HEAD');
+  git(root, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const names = branchNames(root);
+  assert.ok(names.includes('cr/007-x'));
+  assert.ok(names.includes('cr/002-y'));
+  assert.equal(names.filter((n) => n === 'main').length, 1);
+  assert.ok(!names.some((n) => n.startsWith('origin/') || n === 'HEAD'));
+});
+
+test('unpushedFiles main ile ayrışan dosyaları verir', () => {
+  const root = makeTempRepo();
+  git(root, 'checkout', '-b', 'cr/003-z');
+  write(root, 'docs/new.md');
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'yeni');
+  assert.deepEqual(unpushedFiles(root), ['docs/new.md']);
+});
+
+test('unpushedFiles upstream varsa @{u} sonrasını verir', () => {
+  const root = makeTempRepo();
+  git(root, 'checkout', '-b', 'cr/004-u');
+  git(root, 'update-ref', 'refs/remotes/origin/cr/004-u', 'HEAD');
+  git(root, 'config', 'branch.cr/004-u.remote', 'origin');
+  git(root, 'config', 'branch.cr/004-u.merge', 'refs/heads/cr/004-u');
+  write(root, 'one.txt');
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'bir');
+  assert.deepEqual(unpushedFiles(root), ['one.txt']);
+});
+
+test('unpushedFiles main ve upstream yoksa tüm HEAD dosyaları', () => {
+  const root = makeTempRepo({ branch: 'trunk' });
+  git(root, 'branch', '-D', 'main');
+  const all = unpushedFiles(root);
+  assert.ok(all.length > 0);
+  assert.deepEqual(all, git(root, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n').filter(Boolean));
+});
+
+test('userName ayarlı adı döner', () => {
+  const root = makeTempRepo();
+  assert.equal(userName(root), 'Test Kullanici');
+});
+
+test('isDocsPath', () => {
+  assert.equal(isDocsPath('docs\\analysis\\a.md'), true);
+  assert.equal(isDocsPath('./docs/a.md'), true);
+  assert.equal(isDocsPath('docs/a.md'), true);
+  assert.equal(isDocsPath('src/docs/a.md'), false);
+  assert.equal(isDocsPath('docsx/a.md'), false);
+});
