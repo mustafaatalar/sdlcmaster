@@ -43,7 +43,7 @@ test('CLAUDE.md gerekli kuralları içerir', () => {
 });
 
 test('INDEX.md tablo başlığı ve config şablonu', () => {
-  assert.match(read('docs/analysis/INDEX.md'), /^\| No \| Başlık \| Durum \| Tarih \|\n\|---\|---\|---\|---\|$/m);
+  assert.match(read('docs/analysis/INDEX.md'), /^\| No \| Başlık \| Durum \| Tarih \| Etkilenen modüller \|\n\|---\|---\|---\|---\|---\|$/m);
   const cfg = JSON.parse(read('.sdlc/config.json'));
   assert.equal(cfg.testCommand, '{{testCommand}}');
 });

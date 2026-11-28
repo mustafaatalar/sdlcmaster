@@ -120,3 +120,13 @@ test('skill\'lerde alıntılanan hook mesajları hook kaynaklarında birebir var
     }
   }
 });
+
+test('cr-analysis: Onaylandı durumunda onay geliştirmeye geçirir; INDEX modül hücresi doldurulur', () => {
+  const md = skill('cr-analysis');
+  const onay = md.slice(md.indexOf('## Onay'), md.indexOf('## Geliştirmeye geçiş'));
+  assert.match(onay, /`Onaylandı` ise[^`]*"Geliştirmeye geçiş"/);
+  assert.match(onay, /`Geliştirmede` veya `Önizlemede` ise[\s\S]*birleştirme adımına/);
+  assert.ok(md.includes('Etkilenen modüller'));
+  const sdlcMd = skill('sdlc');
+  assert.ok(sdlcMd.includes('Çakışma var') && sdlcMd.includes('git merge main'));
+});

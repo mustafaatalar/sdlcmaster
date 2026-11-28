@@ -1,6 +1,6 @@
 # Değişiklik Talepleri Dizini
 
-Bu projedeki tüm değişiklik taleplerinin (CR) listesi; her CR için numara, başlık, durum ve tarih burada tutulur.
+Bu projedeki tüm değişiklik taleplerinin (CR) listesi; her CR için numara, başlık, durum, tarih ve etkilenen modüller burada tutulur.
 
-| No | Başlık | Durum | Tarih |
-|---|---|---|---|
+| No | Başlık | Durum | Tarih | Etkilenen modüller |
+|---|---|---|---|---|

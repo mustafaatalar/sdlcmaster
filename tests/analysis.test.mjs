@@ -36,6 +36,8 @@ test('findCrDoc', () => {
 test('readStatus', () => {
   assert.equal(readStatus('# a\nDurum:   Taslak  \nx'), 'Taslak');
   assert.equal(readStatus('yok'), null);
+  assert.equal(readStatus('# a\nDurum:\nOnaylandı\n'), null);
+  assert.equal(readStatus('# a\nDurum:   \nOnaylandı\n'), null);
 });
 
 test('setStatus idempotent approver/date', () => {
@@ -75,15 +77,30 @@ test('slugify', () => {
 });
 
 test('upsertIndexRow', () => {
-  const header = '# Index\n\n| No | Başlık | Durum | Tarih |\n|---|---|---|---|\n';
+  const header = '# Index\n\n| No | Başlık | Durum | Tarih | Etkilenen modüller |\n|---|---|---|---|---|\n';
   const r1 = upsertIndexRow(header, { nnn: '001', title: 'A', status: 'Taslak', date: '2026-11-28' });
+  assert.match(r1, /^\| CR-001 \| A \| Taslak \| 2026-11-28 \| \|$/m);
   const r2 = upsertIndexRow(r1, { nnn: '002', title: 'B', status: 'Taslak', date: '2026-11-28' });
-  const r3 = upsertIndexRow(r2, { nnn: '001', title: 'A', status: 'Onaylandı', date: '2026-11-29' });
+  const filled = r2.replace('| CR-001 | A | Taslak | 2026-11-28 | |', '| CR-001 | A | Taslak | 2026-11-28 | Sipariş, Fatura |');
+  const r3 = upsertIndexRow(filled, { nnn: '001', title: 'A', status: 'Onaylandı', date: '2026-11-29' });
   assert.equal((r3.match(/^\| CR-/gm) || []).length, 2);
-  assert.match(r3, /\| CR-001 \| A \| Onaylandı \| 2026-11-29 \|/);
+  assert.match(r3, /^\| CR-001 \| A \| Onaylandı \| 2026-11-29 \| Sipariş, Fatura \|$/m);
   assert.ok(r3.indexOf('CR-001') < r3.indexOf('CR-002'));
   const r4 = upsertIndexRow('# Boş\n', { nnn: '001', title: 'A', status: 'Taslak', date: 'd' });
-  assert.match(r4, /\| No \| Başlık \| Durum \| Tarih \|\n\|---\|---\|---\|---\|\n\| CR-001 \| A \| Taslak \| d \|/);
+  assert.match(r4, /\| No \| Başlık \| Durum \| Tarih \| Etkilenen modüller \|\n\|---\|---\|---\|---\|---\|\n\| CR-001 \| A \| Taslak \| d \| \|/);
+  const pipe = upsertIndexRow(header, { nnn: '003', title: 'a | b', status: 'Taslak', date: 'd' });
+  assert.match(pipe, /^\| CR-003 \| a \\\| b \| Taslak \| d \| \|$/m);
+  assert.match(upsertIndexRow(pipe, { nnn: '003', title: 'a | b', status: 'Onaylandı', date: 'e' }), /^\| CR-003 \| a \\\| b \| Onaylandı \| e \| \|$/m);
+});
+
+test('upsertIndexRow: eski 4 sütunlu INDEX ilk güncellemede 5 sütuna yükseltilir', () => {
+  const old = '# Index\n\n| No | Başlık | Durum | Tarih |\n|---|---|---|---|\n| CR-000 | Kurulum | Onaylandı | 2026-11-01 |\n';
+  const r = upsertIndexRow(old, { nnn: '001', title: 'Yeni', status: 'Taslak', date: '2026-11-28' });
+  assert.equal(r, '# Index\n\n| No | Başlık | Durum | Tarih | Etkilenen modüller |\n|---|---|---|---|---|\n'
+    + '| CR-000 | Kurulum | Onaylandı | 2026-11-01 | |\n| CR-001 | Yeni | Taslak | 2026-11-28 | |\n');
+  const u = upsertIndexRow(old, { nnn: '000', title: 'Kurulum', status: 'Canlıda (dev)', date: '2026-11-28' });
+  assert.match(u, /^\| CR-000 \| Kurulum \| Canlıda \(dev\) \| 2026-11-28 \| \|$/m);
+  assert.doesNotMatch(u, /\| Tarih \|\n/);
 });
 
 test('APPROVED_STATUSES', () => {

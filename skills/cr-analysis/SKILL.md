@@ -41,10 +41,12 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
      Given / When / Then biçiminde ve otomatik testle doğrulanabilir olmalı. "Hızlı", "kullanıcı dostu" gibi
      ölçülemeyen ifadeler yerine gözlenebilir sonuç yaz (ör. "Then fatura PDF olarak iner").
    - Bilmediğin her şeyi tahmin etme; "Açık sorular" bölümüne yaz.
-5. Dokümanı ve `docs/analysis/INDEX.md` dosyasını commit et (ör. `docs: CR-<NNN> analizi`). `git remote`
+5. `docs/analysis/INDEX.md` içinde bu CR'ın satırındaki son hücreye (Etkilenen modüller) etki analizindeki
+   modülleri kısaca yaz (ör. `Sipariş, Fatura`); diğer hücrelere dokunma.
+6. Dokümanı ve `docs/analysis/INDEX.md` dosyasını commit et (ör. `docs: CR-<NNN> analizi`). `git remote`
    çıktısında origin varsa `git push -u origin <branch>` ile gönder. Origin yoksa ekip arkadaşlarının bu
    çalışmayı göremeyeceğini bir kez hatırlat.
-6. Kullanıcıya kısa, sade bir özet sun: ne değişiyor ve kimi etkiliyor, neler kapsam dışında, kabul
+7. Kullanıcıya kısa, sade bir özet sun: ne değişiyor ve kimi etkiliyor, neler kapsam dışında, kabul
    kriterleri günlük dille (kimlikleri parantezde), açık sorular. Sonra "Analizi onaylıyor musunuz?" diye sor.
 
 ## Düzeltme
@@ -59,8 +61,9 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
   "evet onaylıyorum" gibi. "Tamam", "güzel", "olur" gibi belirsiz cevaplarda "Analizi onaylıyor musunuz?"
   diye açıkça sor. Onayı asla kendin çıkarma; kullanıcı onay demeden `approve` çalıştırma.
 - Onay gelince önce `node "<eklenti>/bin/sdlc.mjs" status` çalıştır. `approve` yalnızca durum `Taslak`
-  ise çalışır. Durum `Onaylandı`, `Geliştirmede` veya sonrası ise bu "onaylıyorum" analiz onayı değildir:
-  `sdlc` skill'indeki birleştirme adımına (6. adım) geç.
+  ise çalışır. Durum `Onaylandı` ise analiz zaten onaylı ama geliştirme başlamamıştır: aşağıdaki
+  "Geliştirmeye geçiş" adımlarına geç (birleştirme yapma). Durum `Geliştirmede` veya `Önizlemede` ise bu
+  "onaylıyorum" analiz onayı değildir: `sdlc` skill'indeki birleştirme adımına (6. adım) geç.
 - Durum `Taslak` ise `node "<eklenti>/bin/sdlc.mjs" approve` çalıştır (onaylayan git kullanıcı adı ve
   tarih dokümana yazılır).
 
