@@ -44,3 +44,25 @@ test('sshpass, autossh, sarmalayıcılar ve boru/heredoc ile kabuk engellenir', 
   }
   for (const c of ['echo hi | bash', 'bash script.sh', 'bash -c "echo ssh"']) assert.equal(run(d, c).code, 0, c);
 });
+
+test('here-string ile kabuğa verilen uzak komut engellenir', () => {
+  const d = makeTempRepo();
+  for (const c of ['bash <<< "ssh h"', "sh <<< 'scp a h:/b'"]) assert.equal(run(d, c).code, 2, c);
+  assert.equal(run(d, 'bash <<< "echo hi"').code, 0);
+});
+
+test('docker/podman uzak hosta (-H, DOCKER_HOST, context) bağlanamaz', () => {
+  const d = makeTempRepo();
+  for (const c of ['docker -H ssh://u@h ps', 'docker --host tcp://h:2375 ps', 'docker --host=ssh://h ps', 'docker -Hssh://h ps',
+    'docker-compose -H ssh://h up -d', 'podman --url ssh://h ps', 'DOCKER_HOST=ssh://h docker ps', 'env DOCKER_HOST=tcp://h:2375 docker compose up',
+    'export DOCKER_HOST=ssh://h; docker ps', 'docker context create prod --docker host=ssh://h', 'docker context use prod',
+    'docker --context prod ps', 'DOCKER_CONTEXT=prod docker ps']) {
+    const r = run(d, c);
+    assert.equal(r.code, 2, c);
+    assert.match(r.stderr, /Bu projede sunucuya elle bağlanılmaz/);
+  }
+  for (const c of ['docker ps', 'docker compose up -d', 'docker -H unix:///var/run/docker.sock ps', 'docker context ls',
+    'DOCKER_BUILDKIT=1 docker build .', 'podman run --rm x', 'docker run -c 2 img', 'docker --context default ps']) {
+    assert.equal(run(d, c).code, 0, c);
+  }
+});

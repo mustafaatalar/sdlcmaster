@@ -218,7 +218,7 @@ import { parseCommandHeads } from '../lib/commands.mjs';
 const heads = (c) => parseCommandHeads(c).map((h) => h.name);
 
 test('parseCommandHeads: ssh, bash -c, tırnak, yol', () => {
-  assert.deepEqual(parseCommandHeads('ssh a'), [{ name: 'ssh', args: ['a'] }]);
+  assert.deepEqual(parseCommandHeads('ssh a'), [{ name: 'ssh', args: ['a'], assigns: [] }]);
   assert.ok(heads('bash -c "scp x h:/y"').includes('scp'));
   assert.deepEqual(heads('echo "ssh"'), ['echo']);
   assert.deepEqual(heads('/usr/bin/ssh h'), ['ssh']);
@@ -232,4 +232,9 @@ test('parseCommandHeads: sahte baş komut üretmez, doas/coproc', () => {
   assert.deepEqual(heads('x=$(ssh h)'), ['ssh']);
   assert.ok(heads('doas ssh h').includes('ssh'));
   assert.ok(heads('coproc ssh h').includes('ssh'));
+});
+
+test('parseCommandHeads: baş komuttan önceki ortam atamaları assigns olarak döner', () => {
+  assert.deepEqual(parseCommandHeads('DOCKER_HOST=ssh://h docker ps')[0].assigns, ['DOCKER_HOST=ssh://h']);
+  assert.deepEqual(parseCommandHeads('sudo env A=1 "B=x y" docker ps').find((h) => h.name === 'docker').assigns, ['A=1', 'B=x y']);
 });
