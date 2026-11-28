@@ -21,7 +21,8 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
 
 1. İsteği anla. Eksik bilgi varsa kısa, tek seferde birkaç soru sor. Kısa bir başlık belirle.
 2. `node "<eklenti>/bin/sdlc.mjs" new-cr --title "<başlık>"` çalıştır. Çıktıda `number` (NNN), `branch` ve
-   `docPath` gelir. Kaydedilmemiş değişiklik hatası gelirse önce onları toparla (kullanıcıya sor).
+   `docPath` gelir. Kaydedilmemiş değişiklik hatası gelirse kullanıcıya sor; onun onayıyla bunları ya mevcut
+   CR branch'inde commit et ya da `git stash` ile kenara koy. main üzerinde asla commit etme.
 3. Yazmaya başlamadan ÖNCE oku:
    - `docs/analysis/INDEX.md` (tüm CR'ların listesi),
    - `docs/analysis/baseline/` klasöründeki dosyaların tamamı,
@@ -57,12 +58,19 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
 - Yalnızca kullanıcının sohbette açıkça onay vermesi onaydır: "onaylıyorum", "onay", "uygundur",
   "evet onaylıyorum" gibi. "Tamam", "güzel", "olur" gibi belirsiz cevaplarda "Analizi onaylıyor musunuz?"
   diye açıkça sor. Onayı asla kendin çıkarma; kullanıcı onay demeden `approve` çalıştırma.
-- Onay gelince `node "<eklenti>/bin/sdlc.mjs" approve` çalıştır (onaylayan git kullanıcı adı ve tarih
-  dokümana yazılır). Commit et (ör. `docs: CR-<NNN> onaylandı`), origin varsa push et.
-- Kullanıcıya analizin onaylandığını ve geliştirmeye geçileceğini söyle.
+- Onay gelince önce `node "<eklenti>/bin/sdlc.mjs" status` çalıştır. `approve` yalnızca durum `Taslak`
+  ise çalışır. Durum `Onaylandı`, `Geliştirmede` veya sonrası ise bu "onaylıyorum" analiz onayı değildir:
+  `sdlc` skill'indeki birleştirme adımına (6. adım) geç.
+- Durum `Taslak` ise `node "<eklenti>/bin/sdlc.mjs" approve` çalıştır (onaylayan git kullanıcı adı ve
+  tarih dokümana yazılır).
 
 ## Geliştirmeye geçiş
 
-- Geliştirme başlarken `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede` çalıştır, commit et,
-  origin varsa push et. Sonra `sdlc` skill'indeki akışla devam et (`superpowers:writing-plans`, TDD; her
-  `AC-<NNN>-<NN>` kimliği en az bir testte geçmeli).
+Sıra her zaman aynıdır (`sdlc` skill'iyle birebir): onay → `Geliştirmede` → kaydet ve gönder → plan → TDD.
+
+1. `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede` çalıştır.
+2. CR dokümanını ve INDEX'i commit et (ör. `docs: CR-<NNN> onaylandı`), origin varsa
+   `git push -u origin <branch>` ile gönder.
+3. Kullanıcıya analizin onaylandığını ve geliştirmeye geçildiğini söyle.
+4. `superpowers:writing-plans` ile plan yaz ve `sdlc` skill'indeki akışla devam et (TDD; her
+   `AC-<NNN>-<NN>` kimliği en az bir testte geçmeli).

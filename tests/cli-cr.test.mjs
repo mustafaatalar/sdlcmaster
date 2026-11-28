@@ -115,6 +115,23 @@ test('approve: doküman ve INDEX güncellenir; main ve geçersiz durumda hata', 
   assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| CR-001 \| Onay Deneme \| Geliştirmede \|/);
 });
 
+test('approve: Taslak olmayan CR yeniden onaylanamaz, doküman değişmez', () => {
+  const dir = project();
+  json(sdlc(dir, 'new-cr', '--title', 'Tekrar Onay'));
+  json(sdlc(dir, 'approve'));
+  const docRel = 'docs/analysis/cr/CR-001-tekrar-onay.md';
+  const again = sdlc(dir, 'approve');
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /CR-001 zaten onaylı \(durum: Onaylandı\)\./);
+
+  json(sdlc(dir, 'set-status', '--status', 'Geliştirmede'));
+  const before = read(dir, docRel);
+  const r = sdlc(dir, 'approve');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /CR-001 zaten onaylı \(durum: Geliştirmede\)\./);
+  assert.equal(read(dir, docRel), before);
+});
+
 test('status: CR branch ve main', () => {
   const dir = project();
   assert.deepEqual(json(sdlc(dir, 'status')), { project: 'deneme', branch: 'main', cr: null });

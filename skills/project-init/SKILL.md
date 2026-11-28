@@ -37,7 +37,14 @@ description: "Bir projeyi ekip SDLC sürecine hazırlar: gerekirse sürüm takib
    - `*.sln` / `*.csproj` ve bir test projesi (xunit, nunit, mstest, `Microsoft.NET.Test.Sdk`) → `dotnet test`.
    - `pytest.ini`, `pyproject.toml` içinde pytest veya `test_*.py` dosyaları → `python -m pytest`.
    - `go.mod` → `go test ./...`; `pom.xml` → `mvn test`; Gradle → `./gradlew test`; `Cargo.toml` → `cargo test`.
-   Komutu bir kez çalıştırıp geçtiğini gör. Testlerin bulunduğu klasörleri de not et.
+   Komutu bir kez çalıştır. Testlerin bulunduğu klasörleri de not et.
+   - Testler başarısızsa kullanıcıya sade dille anlat (hangi davranışlar bozuk görünüyor) ve kurulumdan önce
+     yol üzerinde anlaş: önerilen yol, kullanıcı onayıyla testleri kurulum değişiklik talebinde (CR-000)
+     düzeltmektir; aksi halde kod kayıtları ve ana sürüme alma engellenir.
+   - Test çalıştırmak klasörü kirletebilir (önbellek, rapor, derleme çıktıları). Sonra
+     `git status --porcelain` ile kontrol et; yeni oluşan önbellek/çıktı klasörlerini `.gitignore`'a ekle ve
+     `.gitignore` değişikliğini kurulumdan önce commit et (bu aşamada henüz SDLC kuralları devrede değil).
+     Kurulum yalnızca çalışma klasörü temizken çalışır.
    Projede hiç test yoksa kullanıcıya açıkça söyle: bu süreçte testler zorunludur; ilk iş test altyapısını
    kurmak olacak, o zamana kadar kod kayıtları ve ana sürüme alma engellenir. Kullanılacak komutu
    (ör. `npm test`) yine de belirle.
@@ -51,11 +58,13 @@ description: "Bir projeyi ekip SDLC sürecine hazırlar: gerekirse sürüm takib
      satırını ekle.
    - Hiç test yoksa kullanıcı onayıyla en küçük test altyapısını ve geçen tek bir örnek testi ekle; aksi
      halde ana sürüme alma testlerde takılır.
+   - Testler başarısızsa ve kullanıcı 6. adımda düzeltmeyi onayladıysa testleri burada düzelt.
    Bu değişiklikleri commit et (testler otomatik çalışır), origin varsa push et.
 9. Oluşanları sade dille anlat: `.sdlc/config.json` (proje ayarları ve test komutu), `CLAUDE.md` (her
    oturumda Claude'a verilen kurallar), `docs/analysis/` (değişiklik talepleri dizini, sistemin bugünkü
    halini anlatan dokümanlar, analiz şablonu), `docs/sdlc/lessons.md` (projeye özel dersler). `skipped`
    içindeki dosyalara dokunulmadığını söyle.
-10. "Bu kurulumu ana sürüme alayım mı?" diye sor. Kullanıcı onaylarsa
-    `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır ve sonucu söyle. Ardından mevcut sistemin dokümanı için
+10. "Bu kurulumu ana sürüme alayım mı?" diye sor. Kullanıcı açıkça onaylarsa ("onaylıyorum", "evet, al")
+    `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır ve sonucu söyle. "Tamam", "olur" gibi belirsiz
+    cevaplarda tekrar açıkça sor; onayı kendin çıkarma. Ardından mevcut sistemin dokümanı için
     `baseline-analysis` öner (yeni ve boş bir projede bu adım atlanır; ilk analiz CR-001 olur).

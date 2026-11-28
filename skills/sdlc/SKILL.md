@@ -34,27 +34,37 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
 2. Baseline kontrolü: `docs/analysis/baseline/` altındaki 4 dosyayı oku. Hâlâ yalnızca şablon metnini
    ("İlk analiz (CR-001) sırasında doldurulur.") içeriyorlarsa kullanıcıya "Bu projede sistemin bugün ne
    yaptığını anlatan doküman yok, mevcut koddan çıkarayım mı?" diye sor. Evet → `baseline-analysis`.
-   Hayır → devam et, ama CR analizinin etki analizinde baseline eksikliğini belirt.
+   Hayır → devam et, CR analizinin etki analizinde baseline eksikliğini belirt. Aynı oturumda tekrar sorma.
 3. Kullanıcı yeni bir iş istiyorsa → `cr-analysis`. Açık bir CR'da yarım iş varsa önce onu ne yapacağını sor
    (bitirelim mi, kenara mı koyalım). Yeni CR açmak için çalışma klasöründe kaydedilmemiş değişiklik olmamalı.
-4. Aktif CR'ın durumuna göre:
+4. Aktif CR'ın durumuna göre (sıra her zaman: onay → `Geliştirmede` → kaydet ve gönder → plan → TDD):
    - `Taslak` → `cr-analysis` onay döngüsüne devam et. Onay olmadan kod yazma.
-   - `Onaylandı` → `superpowers:writing-plans` ile plan yaz, sonra
-     `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede` çalıştır, CR dokümanını commit et ve
-     remote (origin) varsa push et. Ardından planı TDD ile uygula (`superpowers:test-driven-development`,
-     uygunsa `superpowers:subagent-driven-development`).
+   - `Onaylandı` → `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede` çalıştır, CR dokümanını
+     ve INDEX'i commit et, origin varsa `git push -u origin <branch>` ile gönder. Sonra
+     `superpowers:writing-plans` ile planı yaz; plan dosyasını (`docs/superpowers/plans/` altında) ayrıca
+     commit et ve push et. Ardından planı TDD ile uygula (`superpowers:test-driven-development`, uygunsa
+     `superpowers:subagent-driven-development`).
+   - `Geliştirmede` (ör. yeni bir oturumda kalınan yerden devam) → `docs/superpowers/plans/` altında bu CR'ın
+     planını bul (yoksa `superpowers:writing-plans` ile yaz ve commit et), tamamlanmış adımları ve son
+     commit'leri kontrol et, kalan adımlarla TDD'ye devam et. Kullanıcıya nerede kaldığını sade dille söyle.
+   - `Önizlemede` → önizleme adımı henüz kurulu değil; geliştirme bitmiş sayılır, 5. adımdan devam et.
    - Her kabul kriteri için en az bir test yaz; testin adında veya açıklamasında kriterin kimliği
      (ör. `AC-014-01`) birebir geçmeli. Testler `.sdlc/config.json` içindeki `testPaths` klasörlerinde olmalı.
+   - Geliştirme sırasında her anlamlı adımı commit et (testler otomatik çalışır) ve origin varsa
+     `git push -u origin <branch>` ile gönder; ekip çalışmayı yalnızca böyle görür.
 5. Geliştirme bitince:
    - `node "<eklenti>/bin/sdlc.mjs" ac-check` çalıştır; eksik kriter varsa testini yaz.
    - `.sdlc/config.json` içindeki `testCommand` ile testleri çalıştır.
    - Sistem bugün nasıl çalışıyorsa `docs/analysis/baseline/` içindeki ilgili bölümü güncelle (aynı branch'te).
+   - Kalan tüm değişiklikleri (baseline dahil) commit et ve origin varsa `git push -u origin <branch>` ile
+     gönder. Birleştirme yalnızca çalışma klasörü temizken yapılabilir.
    - Kullanıcıya sade Türkçe rapor ver: ne yapıldı, hangi kabul kriterleri testle doğrulandı, sonuç.
    - "Önizlemeye çıkaralım mı?" sorusunun yerine şimdilik şunu söyle: önizleme ve deploy adımı henüz kurulu
      değil, ileride eklenecek; değişikliği inceleyip onaylarsa ana sürüme birleştirebiliriz.
-6. CR onaylı ve geliştirme bitmişken kullanıcı "onaylıyorum", "birleştir" veya "deploy et" derse:
-   `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır. Bu komut ana sürümü günceller, birleştirir, testleri yeniden
-   çalıştırır (başarısızsa birleştirmeyi geri alır) ve remote varsa gönderir. Sonucu sade dille söyle;
+6. CR onaylı ve geliştirme bitmişken kullanıcı açıkça "onaylıyorum", "birleştir" veya "deploy et" derse:
+   `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır. "Tamam", "olur" gibi belirsiz cevaplarda "Ana sürüme
+   birleştireyim mi?" diye açıkça sor; onayı kendin çıkarma. Komut ana sürümü günceller, birleştirir, testleri
+   yeniden çalıştırır (başarısızsa birleştirmeyi geri alır) ve remote varsa gönderir. Sonucu sade dille söyle;
    "deploy et" dendiyse sunucuya çıkarma adımının henüz kurulu olmadığını, ileride geleceğini belirt.
 
 ## Koruma kuralları (hook'lar)

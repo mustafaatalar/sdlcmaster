@@ -192,6 +192,8 @@ function cmdNewCr({ opts }, cwd) {
 function cmdApprove(_args, cwd) {
   const root = requireProject(cwd);
   const cr = requireCr(root, 'Onay yalnızca bir CR branch\'inde verilebilir.');
+  const current = readStatus(fs.readFileSync(cr.docPath, 'utf8'));
+  if (current !== 'Taslak') fail(`CR-${cr.number} zaten onaylı (durum: ${current ?? 'bilinmiyor'}).`);
   const approver = userName(root);
   if (!approver) fail('git user.name ayarlı değil. Önce: git config user.name "Adınız"');
   const date = updateCrDoc(root, cr, 'Onaylandı', { approver });
