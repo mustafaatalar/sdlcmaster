@@ -106,7 +106,8 @@ test('skill\'lerde anılan her sdlc.mjs alt komutu ve bayrağı CLI\'de var', ()
       seen++;
       assert.ok(commands.has(m[1]), `${name}: bilinmeyen alt komut "${m[1]}"`);
       for (const f of m[2].matchAll(/--([a-z][a-z-]*)/g)) {
-        assert.ok(commands.get(m[1]).includes(`strOpt(opts, '${f[1]}')`), `${name}: "${m[1]}" için bilinmeyen bayrak --${f[1]}`);
+        const body = commands.get(m[1]);
+        assert.ok(body.includes(`strOpt(opts, '${f[1]}')`) || body.includes(`flagOpt(opts, '${f[1]}')`), `${name}: "${m[1]}" için bilinmeyen bayrak --${f[1]}`);
       }
     }
   }
@@ -161,6 +162,7 @@ test('cr-analysis okuma sırası INDEX → BRD → baseline → CR\'lar; iş ana
 test('baseline-analysis BRD\'den türet modu; project-init sonraki adımı söyler', () => {
   const bl = skill('baseline-analysis');
   assert.ok(bl.includes("BRD'den türet") && bl.includes('docs/analysis/brd/'));
+  assert.ok(bl.includes('sdlc.mjs" new-cr --baseline'), 'mevcut koddan modu new-cr --baseline kullanmalı');
   const init = skill('project-init');
   assert.ok(init.includes('brd-analysis') && init.includes('baseline-analysis'));
   assert.doesNotMatch(init, /ilk analiz CR-001/i);

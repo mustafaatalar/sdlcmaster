@@ -127,6 +127,11 @@ function strOpt(opts, key) {
   return typeof opts[key] === 'string' && opts[key].trim() !== '' ? opts[key] : null;
 }
 
+// Değer almayan bayrak (ör. --baseline) verildiyse true.
+function flagOpt(opts, key) {
+  return opts[key] === true;
+}
+
 function cmdInit({ opts }, cwd) {
   const name = strOpt(opts, 'name');
   if (!name) fail('--name zorunlu. Örnek: sdlc init --name "Proje Adı" --test-command "npm test"');
@@ -177,9 +182,12 @@ function cmdInit({ opts }, cwd) {
 const PLUGIN_TEMPLATES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'project');
 const NO_ANALYSIS_MSG = 'Bu projede henüz iş analizi yok. Yeni proje ise önce BRD (sdlc new-brd), mevcut sistem ise önce mevcut durum analizi (baseline) yapılmalı.';
 const HAS_ANALYSIS_MSG = "Bu projede zaten bir BRD veya CR var; yeni değişiklikler için 'sdlc new-cr' kullanın.";
+const HAS_BASELINE_MSG = "Mevcut durum analizi zaten var; normal 'sdlc new-cr' kullanın.";
 
 // Türün açılış koşulu sağlanmıyorsa hata mesajı, sağlanıyorsa null (main güncel, branch'ler fetch edilmiş).
-function openError(root, kind, branches) {
+// baseline: mevcut kodlu projede baseline'ı yazacak CR (new-cr --baseline); yalnız baseline şablonken açılır.
+function openError(root, kind, branches, { baseline = false } = {}) {
+  if (baseline) return baselineIsTemplate(root) ? null : HAS_BASELINE_MSG;
   const brd = hasBrd(root, branches);
   const cr = hasNonSetupCr(root, branches);
   if (kind === 'brd') return brd || cr ? HAS_ANALYSIS_MSG : null;
@@ -194,7 +202,7 @@ function workTemplate(root, kind) {
 }
 
 // new-cr ve new-brd ortak akışı: temiz ağaç, fetch, main'e ff, koşul, numara, branch, doküman, INDEX.
-function openWorkItem(cwd, kind, title) {
+function openWorkItem(cwd, kind, title, { baseline = false } = {}) {
   const { prefix, dir, branch: branchPrefix } = WORK_KINDS[kind];
   const root = requireProject(cwd);
   if (!title) fail(`--title zorunlu. Örnek: sdlc new-${kind} --title "${kind === 'brd' ? 'Eğitim kayıt sistemi' : 'Siparişe indirim alanı ekle'}"`);
@@ -211,7 +219,7 @@ function openWorkItem(cwd, kind, title) {
   }
 
   const branches = branchNames(root);
-  const blocked = openError(root, kind, branches);
+  const blocked = openError(root, kind, branches, { baseline });
   if (blocked !== null) fail(blocked);
   const number = nextCrNumber(root, branches);
   const branch = `${branchPrefix}/${number}-${slug}`;
@@ -225,8 +233,12 @@ function openWorkItem(cwd, kind, title) {
   return { kind, number, branch, docPath: docRel };
 }
 
+const BASELINE_CR_TITLE = 'Mevcut sistem analizi';
+
 function cmdNewCr({ opts }, cwd) {
-  return openWorkItem(cwd, 'cr', strOpt(opts, 'title'));
+  const baseline = flagOpt(opts, 'baseline');
+  const title = strOpt(opts, 'title') ?? (baseline ? BASELINE_CR_TITLE : null);
+  return openWorkItem(cwd, 'cr', title, { baseline });
 }
 
 function cmdNewBrd({ opts }, cwd) {

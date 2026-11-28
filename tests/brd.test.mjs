@@ -113,6 +113,27 @@ test('baseline şablon cümlesi BRD\'den bağımsız; eski cümle de şablon say
   assert.equal(baselineIsTemplate(root), false);
 });
 
+test('new-cr --baseline: şablon baseline\'lı projede baseline CR\'ı açılır; dolu baseline\'da reddedilir', () => {
+  const dir = freshProject();
+  assert.equal(sdlc(dir, 'new-cr', '--title', 'Deneme').stderr, NO_ANALYSIS);
+  const out = json(sdlc(dir, 'new-cr', '--baseline'));
+  assert.deepEqual(out, { kind: 'cr', number: '001', branch: 'cr/001-mevcut-sistem-analizi', docPath: 'docs/analysis/cr/CR-001-mevcut-sistem-analizi.md' });
+  assert.match(read(dir, out.docPath), /^# CR-001 — Mevcut sistem analizi$/m);
+  assert.match(read(dir, 'docs/analysis/INDEX.md'), /^\| CR-001 \| Mevcut sistem analizi \| Taslak \|/m);
+
+  const other = freshProject();
+  const titled = json(sdlc(other, 'new-cr', '--baseline', '--title', 'Sistem dokümanı'));
+  assert.equal(titled.branch, 'cr/001-sistem-dokumani');
+
+  const filled = freshProject();
+  write(filled, 'docs/analysis/baseline/00-sistem-ozeti.md', '# Sistem Özeti\n\nSipariş sistemi.\n');
+  git(filled, 'commit', '-am', 'baseline');
+  const r = sdlc(filled, 'new-cr', '--baseline');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, "Mevcut durum analizi zaten var; normal 'sdlc new-cr' kullanın.\n");
+  assert.equal(git(filled, 'branch', '--show-current').trim(), 'main');
+});
+
 test('proje şablonları: INDEX başlığı ve CLAUDE.md BRD/CR kuralı', () => {
   const index = read(TEMPLATES, 'docs/analysis/INDEX.md');
   assert.match(index, /^# İş Analizleri Dizini$/m);
