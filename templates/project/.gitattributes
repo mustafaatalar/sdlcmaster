@@ -1,0 +1,3 @@
+# Paralel CR'lar bu dosyalara satır ekler; birleştirmede iki tarafın satırları da korunur.
+docs/analysis/INDEX.md merge=union
+docs/sdlc/lessons.md merge=union

@@ -66,6 +66,11 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
    birleştireyim mi?" diye açıkça sor; onayı kendin çıkarma. Komut ana sürümü günceller, birleştirir, testleri
    yeniden çalıştırır (başarısızsa birleştirmeyi geri alır) ve remote varsa gönderir. Sonucu sade dille söyle;
    "deploy et" dendiyse sunucuya çıkarma adımının henüz kurulu olmadığını, ileride geleceğini belirt.
+   - Hata "Çakışma var: ..." ise (ana sürüm bu CR açıldıktan sonra başka bir CR ile değişti): CR branch'inde
+     `git merge main` çalıştır, çakışan dosyaları çöz (`docs/` altındaki çakışmalarda iki tarafın satırlarını
+     da koru), commit et ve `merge` komutunu tekrar çalıştır. Kullanıcıya sade dille anlat: "Bu arada ana
+     sürüme başka bir değişiklik girmiş; iki değişikliği birleştirdim, şimdi tekrar deniyorum." Kod
+     çakışmasında hangi davranışın korunacağı belirsizse kullanıcıya sade dille sor.
 
 ## Koruma kuralları (hook'lar)
 

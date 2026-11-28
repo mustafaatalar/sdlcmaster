@@ -281,3 +281,24 @@ test('set-status: Taslak CR onaysız onaylanamaz; Taslak/Onaylandı hedefi redde
   assert.equal(sdlc(dir, 'set-status', '--status', 'Taslak').status, 1);
   assert.match(read(dir, docRel), /^Durum: Onaylandı$/m);
 });
+
+test('merge: aynı main\'den açılan iki CR sırayla birleşir, INDEX iki satırı da içerir', () => {
+  const dir = project();
+  const a = crReady(dir, 'Birinci');
+  git(dir, 'checkout', 'main');
+  const b = crReady(dir, 'Ikinci');
+  json(sdlc(dir, 'lesson', '--context', 'b bağlamı', '--rule', 'b kuralı'));
+  git(dir, 'commit', '-qam', 'ders b');
+  json(sdlc(dir, 'merge'));
+  git(dir, 'checkout', a.branch);
+  json(sdlc(dir, 'lesson', '--context', 'a bağlamı', '--rule', 'a kuralı'));
+  git(dir, 'commit', '-qam', 'ders a');
+  const r = json(sdlc(dir, 'merge'));
+  assert.equal(r.merged, true);
+  const index = read(dir, 'docs/analysis/INDEX.md');
+  assert.match(index, /\| CR-001 \| Birinci \| Onaylandı \|/);
+  assert.match(index, /\| CR-002 \| Ikinci \| Onaylandı \|/);
+  const lessons = read(dir, 'docs/sdlc/lessons.md');
+  assert.ok(lessons.includes('a kuralı') && lessons.includes('b kuralı'));
+  assert.ok(b);
+});

@@ -81,3 +81,20 @@ test('CLI init: eksik argüman, kirli ağaç, tekrar init ve git dışı hata ve
   assert.equal(r.status, 1);
   assert.match(r.stderr, /init/);
 });
+
+const ATTR_LINES = ['docs/analysis/INDEX.md merge=union', 'docs/sdlc/lessons.md merge=union'];
+
+test('initProject: .gitattributes oluşturur; varsa eksik satırları ekler, üzerine yazmaz', () => {
+  const root = tmp();
+  initProject(root, { name: 'p', testCommand: 'npm test' });
+  const attrs = fs.readFileSync(path.join(root, '.gitattributes'), 'utf8').split('\n');
+  for (const l of ATTR_LINES) assert.ok(attrs.includes(l), l);
+  const r2 = tmp();
+  fs.writeFileSync(path.join(r2, '.gitattributes'), `*.png binary\n${ATTR_LINES[0]}`);
+  const res = initProject(r2, { name: 'p', testCommand: 'npm test' });
+  assert.deepEqual(res.updated, ['.gitattributes']);
+  assert.equal(fs.readFileSync(path.join(r2, '.gitattributes'), 'utf8'), `*.png binary\n${ATTR_LINES.join('\n')}\n`);
+  const again = initProject(r2, { name: 'p', testCommand: 'npm test' });
+  assert.deepEqual(again.updated, []);
+  assert.ok(again.skipped.includes('.gitattributes'));
+});

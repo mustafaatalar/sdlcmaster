@@ -138,7 +138,7 @@ function cmdInit({ opts }, cwd) {
 
   const branch = 'cr/000-sdlc-kurulum';
   git(root, 'checkout', '-b', branch);
-  const { created, skipped } = initProject(root, { name, domain, testCommand });
+  const { created, skipped, updated } = initProject(root, { name, domain, testCommand });
 
   const date = today();
   const title = 'SDLC kurulumu';
@@ -156,7 +156,7 @@ function cmdInit({ opts }, cwd) {
   git(root, 'add', '-A');
   git(root, 'commit', '-m', 'chore: SDLC kurulumu');
   created.push(crRel);
-  return { branch, created, skipped };
+  return { branch, created, skipped, updated };
 }
 
 function cmdNewCr({ opts }, cwd) {
