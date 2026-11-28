@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { makeTempRepo, git } from './helpers.mjs';
 import {
-  currentBranch, stagedFiles, trackedModifiedFiles, unpushedFiles, branchNames, userName, isDocsPath,
+  gitRun, currentBranch, stagedFiles, trackedModifiedFiles, unpushedFiles, branchNames, userName, isDocsPath,
 } from '../lib/git.mjs';
 
 function write(root, rel, content = 'x') {
@@ -110,4 +110,16 @@ test('isDocsPath', () => {
   assert.equal(isDocsPath('docs/a.md'), true);
   assert.equal(isDocsPath('src/docs/a.md'), false);
   assert.equal(isDocsPath('docsx/a.md'), false);
+});
+
+test('gitRun: ok/out/err döner, Türkçe yollar düz UTF-8', () => {
+  const dir = makeTempRepo();
+  fs.writeFileSync(path.join(dir, 'çğ.txt'), 'x');
+  git(dir, 'add', '-A');
+  const good = gitRun(dir, ['diff', '--cached', '--name-only']);
+  assert.equal(good.ok, true);
+  assert.equal(good.out, 'çğ.txt');
+  const bad = gitRun(dir, ['checkout', 'yok-boyle-dal']);
+  assert.equal(bad.ok, false);
+  assert.ok(bad.err.length > 0);
 });

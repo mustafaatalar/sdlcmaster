@@ -13,7 +13,7 @@ import {
   slugify,
   upsertIndexRow,
 } from '../lib/analysis.mjs';
-import { branchNames, currentBranch, userName } from '../lib/git.mjs';
+import { branchNames, currentBranch, gitRun, userName } from '../lib/git.mjs';
 import { findProjectRoot, loadConfig } from '../lib/config.mjs';
 import { runCommand } from '../lib/run.mjs';
 
@@ -42,9 +42,9 @@ export function parseArgs(argv) {
 }
 
 function git(cwd, ...args) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
-  if (r.status !== 0) fail(`git ${args.join(' ')} başarısız oldu: ${(r.stderr || '').trim()}`);
-  return r.stdout.trim();
+  const r = gitRun(cwd, args);
+  if (!r.ok) fail(`git ${args.join(' ')} başarısız oldu: ${r.err}`);
+  return r.out;
 }
 
 function today() {
@@ -53,33 +53,28 @@ function today() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-function gitRaw(cwd, ...args) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
-  return { ok: r.status === 0, out: `${r.stdout || ''}`.trim(), err: `${r.stderr || ''}`.trim() };
-}
-
 const STATUSES = ['Taslak', ...APPROVED_STATUSES];
 const NOT_READY = 'Bu proje SDLC\'ye hazır değil. Önce \'sdlc init\' çalıştırın.';
 
 function requireProject(cwd) {
-  const probe = gitRaw(cwd, 'rev-parse', '--show-toplevel');
+  const probe = gitRun(cwd, ['rev-parse', '--show-toplevel']);
   const root = findProjectRoot(probe.ok ? path.resolve(probe.out) : cwd);
   if (!root) fail(NOT_READY);
   return root;
 }
 
 function requireCleanTree(root) {
-  if (gitRaw(root, 'status', '--porcelain').out !== '') {
+  if (gitRun(root, ['status', '--porcelain']).out !== '') {
     fail('Çalışma dizininde kaydedilmemiş değişiklikler var. Önce bunları commit edin veya kaldırın.');
   }
 }
 
 function hasOrigin(root) {
-  return gitRaw(root, 'remote').out.split(/\r?\n/).includes('origin');
+  return gitRun(root, ['remote']).out.split(/\r?\n/).includes('origin');
 }
 
 function hasOriginMain(root) {
-  return gitRaw(root, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main').ok;
+  return gitRun(root, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main']).ok;
 }
 
 // Mevcut branch'in CR bilgisi: { branch, number, docPath (mutlak), slug } veya null.
@@ -172,10 +167,10 @@ function cmdNewCr({ opts }, cwd) {
   requireCleanTree(root);
 
   const origin = hasOrigin(root);
-  if (origin) gitRaw(root, 'fetch', '--quiet', 'origin');
+  if (origin) gitRun(root, ['fetch', '--quiet', 'origin']);
   git(root, 'checkout', 'main');
   if (origin && hasOriginMain(root)) {
-    const m = gitRaw(root, 'merge', '--ff-only', 'origin/main');
+    const m = gitRun(root, ['merge', '--ff-only', 'origin/main']);
     if (!m.ok) fail(`Yerel main, uzak main ile uyumlu değil (hızlı ileri sarma yapılamadı): ${m.err}`);
   }
 
@@ -235,37 +230,41 @@ function cmdMerge(_args, cwd) {
 
   const origin = hasOrigin(root);
   git(root, 'checkout', 'main');
-  const back = () => gitRaw(root, 'checkout', branch);
+  // CR branch'ine dönüş; başarısızsa mesaja eklenecek not döner.
+  const back = () => (gitRun(root, ['checkout', branch]).ok ? '' : `\nUyarı: '${branch}' branch'ine dönülemedi, şu an main üzerindesiniz.`);
   if (origin) {
-    gitRaw(root, 'fetch', '--quiet', 'origin');
+    gitRun(root, ['fetch', '--quiet', 'origin']);
     if (hasOriginMain(root)) {
-      const p = gitRaw(root, 'pull', '--ff-only', 'origin', 'main');
-      if (!p.ok) {
-        back();
-        fail(`Uzak main güncellenemedi (git pull başarısız): ${p.err}`);
-      }
+      const p = gitRun(root, ['pull', '--ff-only', 'origin', 'main']);
+      if (!p.ok) fail(`Uzak main güncellenemedi (git pull başarısız): ${p.err}${back()}`);
     }
   }
 
-  const merged = gitRaw(root, 'merge', '--no-ff', '--no-edit', branch);
+  const before = git(root, 'rev-parse', 'HEAD');
+  const merged = gitRun(root, ['merge', '--no-ff', '--no-edit', branch]);
   if (!merged.ok) {
-    const files = gitRaw(root, 'diff', '--name-only', '--diff-filter=U').out.split(/\r?\n/).filter(Boolean);
-    gitRaw(root, 'merge', '--abort');
-    back();
-    fail(`Çakışma var: ${files.join(', ') || merged.err}`);
+    const files = gitRun(root, ['diff', '--name-only', '--diff-filter=U']).out.split(/\r?\n/).filter(Boolean);
+    const abort = gitRun(root, ['merge', '--abort']);
+    if (!abort.ok) {
+      fail(`Birleştirme başarısız ve geri alınamadı (git merge --abort: ${abort.err}). main dalı yarım birleştirme durumunda olabilir, elle kontrol edin.`);
+    }
+    const reason = files.length ? `Çakışma var: ${files.join(', ')}` : `Birleştirme başarısız: ${merged.err}`;
+    fail(`${reason}${back()}`);
   }
 
   const tests = runCommand(config.testCommand, root);
   if (!tests.ok) {
-    gitRaw(root, 'reset', '--hard', 'ORIG_HEAD');
-    back();
+    const reset = gitRun(root, ['reset', '--hard', before]);
+    if (!reset.ok || gitRun(root, ['rev-parse', 'HEAD']).out !== before) {
+      fail(`Testler başarısız, ancak geri alma başarısız; main birleştirme commit'ini içeriyor, elle kontrol edin (hedef: ${before}). ${reset.err}`);
+    }
     const tail = tests.output.split(/\r?\n/).slice(-40).join('\n');
-    fail(`Testler başarısız, birleştirme geri alındı.\n${tail}`);
+    fail(`Testler başarısız, birleştirme geri alındı.${back()}\n${tail}`);
   }
 
   let pushed = false;
   if (origin) {
-    const push = gitRaw(root, 'push', 'origin', 'main');
+    const push = gitRun(root, ['push', 'origin', 'main']);
     if (!push.ok) fail(`Birleştirme yerelde tamamlandı ancak uzak depoya gönderilemedi (git push başarısız): ${push.err}`);
     pushed = true;
   }

@@ -66,7 +66,18 @@ test('new-cr: SDLC olmayan projede hata', () => {
   assert.match(r.stderr, /sdlc init/);
 });
 
-test('new-cr: uzak cr/004-z varken 005 verir', () => {
+test('new-cr: uzak yalnız cr/004-z varken 005 verir', () => {
+  const dir = project();
+  const bare = withOrigin(dir);
+  git(dir, 'checkout', '-b', 'cr/004-z');
+  git(dir, 'push', 'origin', 'cr/004-z');
+  git(dir, 'checkout', 'main');
+  git(dir, 'branch', '-D', 'cr/004-z');
+  assert.equal(json(sdlc(dir, 'new-cr', '--title', 'Yeni')).number, '005');
+  assert.ok(bare);
+});
+
+test('new-cr: fetch ile gelen uzak cr/006-y varken 007 verir', () => {
   const dir = project();
   const bare = withOrigin(dir);
   git(dir, 'checkout', '-b', 'cr/004-z');
@@ -189,4 +200,48 @@ test('merge: çakışmada abort, branch\'e dönüş, dosyalar listelenir', () =>
   assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/001-cakisma');
   assert.equal(git(dir, 'rev-parse', 'main').trim(), before);
   assert.equal(git(dir, 'status', '--porcelain').trim(), '');
+});
+
+test('merge: push başarısızsa exit 1 ve yerelde tamamlandı mesajı', () => {
+  const dir = project();
+  const bare = withOrigin(dir);
+  crReady(dir);
+  const hook = path.join(bare, 'hooks', 'pre-receive');
+  fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /yerelde tamamlandı/);
+});
+
+test('merge: testCommand ORIG_HEAD\'i oynatsa da geri alma main\'i eski haline getirir', () => {
+  const dir = project();
+  const cfgPath = path.join(dir, '.sdlc', 'config.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  cfg.testCommand = 'git update-ref ORIG_HEAD HEAD && exit 1';
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg));
+  git(dir, 'commit', '-am', 'kırık test');
+  const { branch } = crReady(dir);
+  const before = git(dir, 'rev-parse', 'main').trim();
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /birleştirme geri alındı/);
+  assert.equal(git(dir, 'rev-parse', 'main').trim(), before);
+  assert.equal(git(dir, 'branch', '--show-current').trim(), branch);
+});
+
+test('merge: Türkçe dosya adlı çakışma düz UTF-8 listelenir', () => {
+  const dir = project();
+  json(sdlc(dir, 'new-cr', '--title', 'Turkce'));
+  json(sdlc(dir, 'approve'));
+  fs.writeFileSync(path.join(dir, 'çakışma.txt'), 'dal\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-m', 'dal');
+  git(dir, 'checkout', 'main');
+  fs.writeFileSync(path.join(dir, 'çakışma.txt'), 'main\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-m', 'main');
+  git(dir, 'checkout', 'cr/001-turkce');
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Çakışma var: çakışma\.txt/);
 });
