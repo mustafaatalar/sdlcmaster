@@ -25,25 +25,76 @@ const target = typeof ti.file_path === 'string' && ti.file_path !== '' ? ti.file
 if (target === null) process.exit(0);
 
 const baseCwd = typeof input.cwd === 'string' && input.cwd !== '' ? input.cwd : process.cwd();
-// Ters eğik çizgili (Windows biçimli) yollar POSIX'te de ayraç sayılır.
-const abs = path.resolve(baseCwd, target.replace(/\\/g, '/'));
-
-const dir = nearestExistingDir(path.dirname(abs));
-if (dir === null) process.exit(0);
-const toplevel = toplevelOf(dir);
-if (sdlcRootOf(toplevel) === null) process.exit(0);
-
-const real = (p) => {
+const WIN = process.platform === 'win32';
+const nativeReal = (p) => {
   try {
-    return fs.realpathSync(p);
+    return fs.realpathSync.native(p);
   } catch {
     return p;
   }
 };
-// Var olan en yakın atayı realpath'e çevir, kalan kısmı ekle (macOS /var -> /private/var).
-const realDir = real(dir);
-const absReal = path.join(realDir, path.relative(dir, abs));
-const rootReal = real(toplevel);
+const splitParts = (p) => p.split(WIN ? /[\\/]/ : '/');
+
+// Yolu fiziksel olarak çözer: sembolik linkler (kırık olanlar dahil) ve `..` bileşenleri
+// gerçek dizin üzerinden işlenir; var olmayan kuyruk sözcüksel eklenir.
+function physicalResolve(input, cwd) {
+  let cur;
+  let queue;
+  if (path.isAbsolute(input)) {
+    cur = path.parse(input).root;
+    queue = splitParts(input.slice(cur.length));
+  } else {
+    cur = nativeReal(path.resolve(cwd));
+    queue = splitParts(input);
+  }
+  let hops = 0;
+  while (queue.length > 0) {
+    const c = queue.shift();
+    if (c === '' || c === '.') continue;
+    if (c === '..') {
+      cur = path.dirname(cur);
+      continue;
+    }
+    const next = path.join(cur, c);
+    let st = null;
+    try {
+      st = fs.lstatSync(next);
+    } catch {
+      st = null;
+    }
+    if (st !== null && st.isSymbolicLink()) {
+      if (++hops > 40) return next;
+      let t;
+      try {
+        t = fs.readlinkSync(next);
+      } catch {
+        return next;
+      }
+      if (path.isAbsolute(t)) {
+        cur = path.parse(t).root;
+        queue = [...splitParts(t.slice(cur.length)), ...queue];
+      } else {
+        queue = [...splitParts(t), ...queue];
+      }
+      continue;
+    }
+    cur = next;
+  }
+  // Var olan en yakın atayı diskteki büyük/küçük harfle realpath'e çevir.
+  const base = nearestExistingDir(cur);
+  if (base === null) return cur;
+  return path.join(nativeReal(base), path.relative(base, cur));
+}
+
+const rawTarget = WIN || /^[A-Za-z]:\\/.test(target) ? target.replace(/\\/g, '/') : target;
+const absReal = physicalResolve(rawTarget, baseCwd);
+
+const dir = nearestExistingDir(path.dirname(absReal));
+if (dir === null) process.exit(0);
+const toplevel = toplevelOf(dir);
+if (sdlcRootOf(toplevel) === null) process.exit(0);
+
+const rootReal = nativeReal(toplevel);
 const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
 const rel = path.relative(fold(rootReal), fold(absReal)).replace(/\\/g, '/');
 if (rel === '' || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) process.exit(0);
