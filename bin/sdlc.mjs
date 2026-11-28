@@ -56,7 +56,9 @@ function today() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-const STATUSES = ['Taslak', ...APPROVED_STATUSES];
+// Taslak ve Onaylandı set-status ile verilemez: onay yalnız approve ile (onaylayan + tarih yazılır).
+const SETTABLE_STATUSES = APPROVED_STATUSES.filter((s) => s !== 'Onaylandı');
+const APPROVE_ONLY = "Onay yalnız 'approve' ile verilir.";
 const NOT_READY = 'Bu proje SDLC\'ye hazır değil. Önce \'sdlc init\' çalıştırın.';
 
 function requireProject(cwd) {
@@ -203,8 +205,10 @@ function cmdApprove(_args, cwd) {
 function cmdSetStatus({ opts }, cwd) {
   const root = requireProject(cwd);
   const status = strOpt(opts, 'status');
-  if (!status || !STATUSES.includes(status)) fail(`--status şu değerlerden biri olmalı: ${STATUSES.join(', ')}`);
+  if (status === 'Onaylandı') fail(APPROVE_ONLY);
+  if (!status || !SETTABLE_STATUSES.includes(status)) fail(`--status şu değerlerden biri olmalı: ${SETTABLE_STATUSES.join(', ')}`);
   const cr = requireCr(root, 'Durum yalnızca bir CR branch\'inde değiştirilebilir.');
+  if (readStatus(fs.readFileSync(cr.docPath, 'utf8')) === 'Taslak') fail(APPROVE_ONLY);
   updateCrDoc(root, cr, status);
   return { number: cr.number, status };
 }

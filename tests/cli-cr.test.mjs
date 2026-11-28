@@ -262,3 +262,22 @@ test('merge: Türkçe dosya adlı çakışma düz UTF-8 listelenir', () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /Çakışma var: çakışma\.txt/);
 });
+
+test('set-status: Taslak CR onaysız onaylanamaz; Taslak/Onaylandı hedefi reddedilir', () => {
+  const dir = project();
+  json(sdlc(dir, 'new-cr', '--title', 'Atlatma'));
+  const docRel = 'docs/analysis/cr/CR-001-atlatma.md';
+  const before = read(dir, docRel);
+  for (const s of ['Onaylandı', 'Geliştirmede', 'Önizlemede', 'Canlıda (dev)']) {
+    const r = sdlc(dir, 'set-status', '--status', s);
+    assert.equal(r.status, 1, s);
+    assert.match(r.stderr, /Onay yalnız 'approve' ile verilir\./);
+  }
+  assert.equal(read(dir, docRel), before);
+  json(sdlc(dir, 'approve'));
+  const again = sdlc(dir, 'set-status', '--status', 'Onaylandı');
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /Onay yalnız 'approve' ile verilir\./);
+  assert.equal(sdlc(dir, 'set-status', '--status', 'Taslak').status, 1);
+  assert.match(read(dir, docRel), /^Durum: Onaylandı$/m);
+});
