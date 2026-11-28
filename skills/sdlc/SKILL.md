@@ -65,7 +65,8 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
    `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır. "Tamam", "olur" gibi belirsiz cevaplarda "Ana sürüme
    birleştireyim mi?" diye açıkça sor; onayı kendin çıkarma. Komut ana sürümü günceller, birleştirir, testleri
    yeniden çalıştırır (başarısızsa birleştirmeyi geri alır) ve remote varsa gönderir. Sonucu sade dille söyle;
-   "deploy et" dendiyse sunucuya çıkarma adımının henüz kurulu olmadığını, ileride geleceğini belirt.
+   "deploy et" dendiyse deploy kurulana kadar yalnızca birleştirme yapılır: deploy'un henüz olmadığını açıkça
+     söyle ve sunucuya hiçbir yolla (ssh, scp, rsync, panel, başka araç) bağlanma; bu bir hook ile de engellenir.
    - Hata "Çakışma var: ..." ise (ana sürüm bu CR açıldıktan sonra başka bir CR ile değişti): CR branch'inde
      `git merge main` çalıştır, çakışan dosyaları çöz (`docs/` altındaki çakışmalarda iki tarafın satırlarını
      da koru), commit et ve `merge` komutunu tekrar çalıştır. Kullanıcıya sade dille anlat: "Bu arada ana

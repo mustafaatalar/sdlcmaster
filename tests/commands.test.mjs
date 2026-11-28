@@ -213,3 +213,17 @@ test('push: main/master hedefli refspec işaretlenir', () => {
     assert.equal(toMain(c), false, c);
   }
 });
+
+import { parseCommandHeads } from '../lib/commands.mjs';
+const heads = (c) => parseCommandHeads(c).map((h) => h.name);
+
+test('parseCommandHeads: ssh, bash -c, tırnak, yol', () => {
+  assert.deepEqual(parseCommandHeads('ssh a'), [{ name: 'ssh', args: ['a'] }]);
+  assert.ok(heads('bash -c "scp x h:/y"').includes('scp'));
+  assert.deepEqual(heads('echo "ssh"'), ['echo']);
+  assert.deepEqual(heads('/usr/bin/ssh h'), ['ssh']);
+  assert.deepEqual(heads('C:\\Windows\\ssh.exe h'), ['ssh']);
+  assert.ok(heads('sudo env X=1 ssh h').includes('ssh'));
+  assert.ok(heads('echo $(ssh h)').includes('ssh'));
+  assert.ok(heads('x && (ssh h)').includes('ssh'));
+});
