@@ -52,12 +52,23 @@ function gate(root, what) {
   }
 }
 
+function toplevelOf(dir) {
+  // Var olmayan dizinde en yakın var olan atadan bakılır (mkdir && cd, başarısız cd).
+  let d = path.resolve(dir);
+  while (!fs.existsSync(d)) {
+    const parent = path.dirname(d);
+    if (parent === d) return null;
+    d = parent;
+  }
+  const top = gitRun(d, ['rev-parse', '--show-toplevel']);
+  return top.ok && top.out !== '' ? top.out : null;
+}
+
 // İşlemin gerçekten çalışacağı repo kökü; SDLC projesi değilse null.
 function sdlcRootFor(op) {
-  const dir = path.resolve(baseCwd, ...op.dirs);
-  const top = gitRun(dir, ['rev-parse', '--show-toplevel']);
-  if (!top.ok || top.out === '') return null;
-  const toplevel = top.out;
+  // Çözülemezse cwd'nin projesine göre kapı uygulanır (kapalı hata).
+  const toplevel = toplevelOf(path.resolve(baseCwd, ...op.dirs)) || toplevelOf(baseCwd);
+  if (toplevel === null) return null;
   const root = findProjectRoot(toplevel);
   return root !== null && norm(root) === norm(toplevel) ? toplevel : null;
 }

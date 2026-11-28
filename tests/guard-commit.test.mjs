@@ -199,3 +199,21 @@ test('bash -c, cherry-pick ve main kuralı', () => {
   assert.equal(bash(m, 'git cherry-pick abc').code, 2);
   assert.equal(bash(m, 'git merge --abort').code, 0);
 });
+
+test('var olmayan dizin: mkdir && cd ve başarısız cd -> 2', () => {
+  const root = makeTempRepo({ branch: 'cr/001-a' });
+  setTest(root, FAIL);
+  write(root, 'src/a.js');
+  assert.equal(bash(root, 'mkdir -p newdir && cd newdir && git add -A && git commit -m x').code, 2);
+  assert.equal(bash(root, 'cd nope; git commit -am x').code, 2);
+  assert.equal(bash(root, 'git -C /yok/boyle/dizin commit -am x').code, 2);
+});
+
+test('cd boru hattında kalıcı değil -> 2', () => {
+  const root = makeTempRepo({ branch: 'cr/001-a' });
+  setTest(root, FAIL);
+  write(root, 'src/a.js');
+  const other = makeTempRepo({ sdlc: false });
+  assert.equal(bash(root, `cd ${other} | true; git commit -am x`).code, 2);
+  assert.equal(bash(root, `git add -A && git \\\n commit -m x`).code, 2);
+});

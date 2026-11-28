@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseGitOps } from '../lib/commands.mjs';
 
+const ops = (c) => parseGitOps(c).map(({ op, all }) => ({ op, all }));
 
-const ops = (c) => parseGitOps(c).map(({ op, all }) => ({ op, all }));test('add && commit -> commit, all false', () => {
+test('add && commit -> commit, all false', () => {
   assert.deepEqual(ops('git add -A && git commit -m "x"'), [{ op: 'commit', all: false }]);
 });
 test('-C ile -am all true', () => {
@@ -122,4 +123,27 @@ test('dirs: cd ve -C sırayla birikir', () => {
   assert.deepEqual(parseGitOps('cd $X && git push')[0].dirs, []);
   assert.deepEqual(parseGitOps('(cd a && ls); git push')[0].dirs, []);
   assert.deepEqual(parseGitOps('git push')[0].dirs, []);
+});
+
+test('boru hattı / arka plan içindeki cd sonrakilere taşınmaz', () => {
+  assert.deepEqual(parseGitOps('cd x | true; git commit')[0].dirs, []);
+  assert.deepEqual(parseGitOps('true | cd x; git commit')[0].dirs, []);
+  assert.deepEqual(parseGitOps('cd x & git commit')[0].dirs, []);
+  assert.deepEqual(parseGitOps('cd x && git commit')[0].dirs, ['x']);
+  assert.deepEqual(parseGitOps('cd x || git commit')[0].dirs, ['x']);
+});
+
+test('timeout, stdbuf, builtin, exec -a, env -S', () => {
+  assert.deepEqual(ops('timeout 5 git commit -m x'), [C]);
+  assert.deepEqual(ops('timeout -s KILL 5 git push'), [P]);
+  assert.deepEqual(ops('stdbuf -oL git push'), [P]);
+  assert.deepEqual(ops('builtin exec git push'), [P]);
+  assert.deepEqual(ops('exec -a foo git push'), [P]);
+  assert.deepEqual(ops('env -S "git commit -m x"'), [C]);
+});
+
+test('satır devamı belirteçleri birleştirir', () => {
+  assert.deepEqual(ops('git \\\n commit -m x'), [C]);
+  assert.deepEqual(ops('git comm\\\nit -m x'), [C]);
+  assert.deepEqual(ops("echo 'a\\\ngit push'"), []);
 });
