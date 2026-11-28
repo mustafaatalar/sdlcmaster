@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseGitOps } from '../lib/commands.mjs';
-import { findProjectRoot, loadConfig } from '../lib/config.mjs';
+import { loadConfig } from '../lib/config.mjs';
+import { toplevelOf, sdlcRootOf } from '../lib/project.mjs';
 import { runCommand } from '../lib/run.mjs';
 import {
-  gitRun, currentBranch, stagedFiles, trackedModifiedFiles, untrackedFiles, unpushedFiles, isDocsPath,
+  currentBranch, stagedFiles, trackedModifiedFiles, untrackedFiles, unpushedFiles, isDocsPath,
 } from '../lib/git.mjs';
 
 function block(msg) {
@@ -28,7 +29,6 @@ if (ops.length === 0) process.exit(0);
 const baseCwd = input.cwd || process.cwd();
 const MAIN_MSG = "main branch'ine doğrudan commit/merge yapılamaz. Değişiklikler cr/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur.";
 
-const norm = (p) => path.resolve(p).replace(/\\/g, '/');
 const configs = new Map();
 const testResults = new Map();
 
@@ -50,24 +50,6 @@ function gate(root, what) {
     const tail = r.output.trimEnd().split(/\r?\n/).slice(-40).join('\n');
     block(`Testler başarısız, ${what} engellendi.\n${tail}`);
   }
-}
-
-function toplevelOf(dir) {
-  // Var olmayan dizinde en yakın var olan atadan bakılır (mkdir && cd, başarısız cd).
-  let d = path.resolve(dir);
-  while (!fs.existsSync(d)) {
-    const parent = path.dirname(d);
-    if (parent === d) return null;
-    d = parent;
-  }
-  const top = gitRun(d, ['rev-parse', '--show-toplevel']);
-  return top.ok && top.out !== '' ? top.out : null;
-}
-
-function sdlcRootOf(toplevel) {
-  if (toplevel === null) return null;
-  const root = findProjectRoot(toplevel);
-  return root !== null && norm(root) === norm(toplevel) ? toplevel : null;
 }
 
 // İşlemin gerçekten çalışabileceği SDLC proje kökleri. Zincirdeki bir dizin yoksa `cd`
