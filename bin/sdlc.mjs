@@ -15,7 +15,7 @@ import {
   slugify,
   upsertIndexRow,
 } from '../lib/analysis.mjs';
-import { branchNames, gitRun, userName } from '../lib/git.mjs';
+import { branchNames, currentBranch, gitRun, userName } from '../lib/git.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { sdlcRootOf, toplevelOf } from '../lib/project.mjs';
 import { runCommand } from '../lib/run.mjs';
@@ -212,6 +212,7 @@ function openWorkItem(cwd, kind, title, { baseline = false } = {}) {
 
   const origin = hasOrigin(root);
   if (origin) gitRun(root, ['fetch', '--quiet', 'origin']);
+  const startBranch = currentBranch(root);
   git(root, 'checkout', 'main');
   if (origin && hasOriginMain(root)) {
     const m = gitRun(root, ['merge', '--ff-only', 'origin/main']);
@@ -220,7 +221,14 @@ function openWorkItem(cwd, kind, title, { baseline = false } = {}) {
 
   const branches = branchNames(root);
   const blocked = openError(root, kind, branches, { baseline });
-  if (blocked !== null) fail(blocked);
+  if (blocked !== null) {
+    // Reddedilen istek kullanıcıyı main'de bırakmasın: başladığı branch'e dön.
+    if (startBranch && startBranch !== 'main') {
+      const back = gitRun(root, ['checkout', startBranch]);
+      if (!back.ok) fail(`${blocked}\n(Not: '${startBranch}' branch'ine geri dönülemedi, şu an main'desiniz: ${back.err})`);
+    }
+    fail(blocked);
+  }
   const number = nextCrNumber(root, branches);
   const branch = `${branchPrefix}/${number}-${slug}`;
   git(root, 'checkout', '-b', branch);

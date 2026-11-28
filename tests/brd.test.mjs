@@ -195,6 +195,7 @@ test('new-brd: boş SDLC projede brd/001, doküman ve INDEX BRD-001; ikinci new-
   const again = sdlc(dir, 'new-brd', '--title', 'İkinci');
   assert.equal(again.status, 1);
   assert.equal(again.stderr, HAS_ANALYSIS);
+  assert.equal(git(dir, 'branch', '--show-current').trim(), a.branch, 'reddedilince başlangıç branch\'ine dönülür');
 });
 
 test('new-brd: 000 dışında CR varsa reddedilir; yalnız CR-000 varken açılır', () => {
