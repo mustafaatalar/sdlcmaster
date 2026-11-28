@@ -62,9 +62,12 @@ test('unpushedFiles main ile ayrışan dosyaları verir', () => {
   assert.deepEqual(unpushedFiles(root), ['docs/new.md']);
 });
 
-test('unpushedFiles upstream varsa @{u} sonrasını verir', () => {
+test('unpushedFiles upstream varsa @{u} sonrasını verir (main değil)', () => {
   const root = makeTempRepo();
   git(root, 'checkout', '-b', 'cr/004-u');
+  write(root, 'pushed.txt');
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'itildi');
   git(root, 'update-ref', 'refs/remotes/origin/cr/004-u', 'HEAD');
   git(root, 'config', 'branch.cr/004-u.remote', 'origin');
   git(root, 'config', 'branch.cr/004-u.merge', 'refs/heads/cr/004-u');
@@ -72,6 +75,19 @@ test('unpushedFiles upstream varsa @{u} sonrasını verir', () => {
   git(root, 'add', '.');
   git(root, 'commit', '-m', 'bir');
   assert.deepEqual(unpushedFiles(root), ['one.txt']);
+});
+
+test('Türkçe karakterli yollar düz UTF-8 döner', () => {
+  const root = makeTempRepo();
+  git(root, 'checkout', '-b', 'cr/005-t');
+  write(root, 'docs/özet.md');
+  git(root, 'add', '.');
+  assert.deepEqual(stagedFiles(root), ['docs/özet.md']);
+  assert.equal(isDocsPath(stagedFiles(root)[0]), true);
+  git(root, 'commit', '-m', 'özet');
+  assert.deepEqual(unpushedFiles(root), ['docs/özet.md']);
+  write(root, 'docs/özet.md', 'y');
+  assert.deepEqual(trackedModifiedFiles(root), ['docs/özet.md']);
 });
 
 test('unpushedFiles main ve upstream yoksa tüm HEAD dosyaları', () => {
