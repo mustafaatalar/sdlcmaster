@@ -13,7 +13,7 @@ function doc(root, nnn, status) {
 
 test('crState: main, CR branch (çalışma ağacı) ve ref üzerinden', () => {
   const root = makeTempRepo();
-  assert.deepEqual(crState(root), { branch: 'main', number: null, docPath: null, status: null });
+  assert.deepEqual(crState(root), { branch: 'main', kind: null, prefix: null, number: null, docPath: null, status: null });
   assert.equal(approvalError(crState(root)), NO_CR_MSG);
   git(root, 'checkout', '-b', 'cr/001-a');
   assert.equal(crState(root).docPath, null);

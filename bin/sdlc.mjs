@@ -4,7 +4,11 @@ import path from 'node:path';
 import { initProject } from '../lib/init.mjs';
 import {
   APPROVED_STATUSES,
+  WORK_KINDS,
+  baselineIsTemplate,
   checkAcCoverage,
+  hasBrd,
+  hasNonSetupCr,
   nextCrNumber,
   readStatus,
   setStatus,
@@ -81,19 +85,22 @@ function hasOriginMain(root) {
   return gitRun(root, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main']).ok;
 }
 
-// Mevcut branch'in CR bilgisi: { branch, cr: { number, docPath (mutlak), slug, status } | null }.
+// Mevcut branch'in iş kalemi (CR/BRD) bilgisi:
+// { branch, cr: { kind, prefix, number, docPath (mutlak), slug, status } | null }.
 function currentCr(root) {
-  const { branch, number, docPath, status } = crState(root);
+  const { branch, kind, prefix, number, docPath, status } = crState(root);
   if (number === null || docPath === null) return { branch, cr: null };
-  const slug = path.basename(docPath, '.md').replace(/^CR-\d{3}-?/, '');
-  return { branch, cr: { number, docPath, slug, status } };
+  const slug = path.basename(docPath, '.md').replace(new RegExp(`^${prefix}-\\d{3}-?`), '');
+  return { branch, cr: { kind, prefix, number, docPath, slug, status } };
 }
 
 function requireCr(root, hint) {
   const { branch, cr } = currentCr(root);
-  if (!cr) fail(`${hint} Şu anki branch: ${branch ?? '(yok)'}. Bir CR branch'ine (cr/NNN-ad) geçin.`);
+  if (!cr) fail(`${hint} Şu anki branch: ${branch ?? '(yok)'}. Bir CR veya BRD branch'ine (cr/NNN-ad ya da brd/NNN-ad) geçin.`);
   return { branch, ...cr };
 }
+
+const itemId = (cr) => `${cr.prefix}-${cr.number}`;
 
 const rel = (root, p) => path.relative(root, p).split(path.sep).join('/');
 
@@ -106,7 +113,7 @@ function updateCrDoc(root, cr, status, approval) {
   const md = fs.readFileSync(cr.docPath, 'utf8');
   const date = today();
   fs.writeFileSync(cr.docPath, setStatus(md, status, approval ? { ...approval, date } : undefined));
-  writeIndexRow(root, { nnn: cr.number, title: docTitle(md, cr.slug), status, date });
+  writeIndexRow(root, { nnn: cr.number, title: docTitle(md, cr.slug), status, date, prefix: cr.prefix });
   return date;
 }
 
@@ -167,10 +174,30 @@ function cmdInit({ opts }, cwd) {
   return { branch, created, skipped, updated };
 }
 
-function cmdNewCr({ opts }, cwd) {
+const PLUGIN_TEMPLATES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'project');
+const NO_ANALYSIS_MSG = 'Bu projede henüz iş analizi yok. Yeni proje ise önce BRD (sdlc new-brd), mevcut sistem ise önce mevcut durum analizi (baseline) yapılmalı.';
+const HAS_ANALYSIS_MSG = "Bu projede zaten bir BRD veya CR var; yeni değişiklikler için 'sdlc new-cr' kullanın.";
+
+// Türün açılış koşulu sağlanmıyorsa hata mesajı, sağlanıyorsa null (main güncel, branch'ler fetch edilmiş).
+function openError(root, kind, branches) {
+  const brd = hasBrd(root, branches);
+  const cr = hasNonSetupCr(root, branches);
+  if (kind === 'brd') return brd || cr ? HAS_ANALYSIS_MSG : null;
+  return !brd && !cr && baselineIsTemplate(root) ? NO_ANALYSIS_MSG : null;
+}
+
+// Projenin şablonu; yoksa (eski kurulum) eklentinin şablonu.
+function workTemplate(root, kind) {
+  const rel = [...WORK_KINDS[kind].dir.split('/'), '_SABLON.md'];
+  const own = path.join(root, ...rel);
+  return fs.readFileSync(fs.existsSync(own) ? own : path.join(PLUGIN_TEMPLATES, ...rel), 'utf8');
+}
+
+// new-cr ve new-brd ortak akışı: temiz ağaç, fetch, main'e ff, koşul, numara, branch, doküman, INDEX.
+function openWorkItem(cwd, kind, title) {
+  const { prefix, dir, branch: branchPrefix } = WORK_KINDS[kind];
   const root = requireProject(cwd);
-  const title = strOpt(opts, 'title');
-  if (!title) fail('--title zorunlu. Örnek: sdlc new-cr --title "Siparişe indirim alanı ekle"');
+  if (!title) fail(`--title zorunlu. Örnek: sdlc new-${kind} --title "${kind === 'brd' ? 'Eğitim kayıt sistemi' : 'Siparişe indirim alanı ekle'}"`);
   const slug = slugify(title);
   if (!slug) fail('Başlıktan geçerli bir ad üretilemedi. Harf veya rakam içeren bir başlık verin.');
   requireCleanTree(root);
@@ -183,27 +210,38 @@ function cmdNewCr({ opts }, cwd) {
     if (!m.ok) fail(`Yerel main, uzak main ile uyumlu değil (hızlı ileri sarma yapılamadı): ${m.err}`);
   }
 
-  const number = nextCrNumber(root, branchNames(root));
-  const branch = `cr/${number}-${slug}`;
+  const branches = branchNames(root);
+  const blocked = openError(root, kind, branches);
+  if (blocked !== null) fail(blocked);
+  const number = nextCrNumber(root, branches);
+  const branch = `${branchPrefix}/${number}-${slug}`;
   git(root, 'checkout', '-b', branch);
 
-  const docRel = `docs/analysis/cr/CR-${number}-${slug}.md`;
-  const template = fs.readFileSync(path.join(root, 'docs', 'analysis', 'cr', '_SABLON.md'), 'utf8');
-  const md = template.replaceAll('{{NNN}}', () => number).replaceAll('{{BASLIK}}', () => title);
+  const docRel = `${dir}/${prefix}-${number}-${slug}.md`;
+  const md = workTemplate(root, kind).replaceAll('{{NNN}}', () => number).replaceAll('{{BASLIK}}', () => title);
+  fs.mkdirSync(path.join(root, ...dir.split('/')), { recursive: true });
   fs.writeFileSync(path.join(root, ...docRel.split('/')), md);
-  writeIndexRow(root, { nnn: number, title, status: 'Taslak', date: today() });
-  return { number, branch, docPath: docRel };
+  writeIndexRow(root, { nnn: number, title, status: 'Taslak', date: today(), prefix });
+  return { kind, number, branch, docPath: docRel };
+}
+
+function cmdNewCr({ opts }, cwd) {
+  return openWorkItem(cwd, 'cr', strOpt(opts, 'title'));
+}
+
+function cmdNewBrd({ opts }, cwd) {
+  return openWorkItem(cwd, 'brd', strOpt(opts, 'title'));
 }
 
 function cmdApprove(_args, cwd) {
   const root = requireProject(cwd);
-  const cr = requireCr(root, 'Onay yalnızca bir CR branch\'inde verilebilir.');
+  const cr = requireCr(root, 'Onay yalnızca bir CR veya BRD branch\'inde verilebilir.');
   const current = readStatus(fs.readFileSync(cr.docPath, 'utf8'));
-  if (current !== 'Taslak') fail(`CR-${cr.number} zaten onaylı (durum: ${current ?? 'bilinmiyor'}).`);
+  if (current !== 'Taslak') fail(`${itemId(cr)} zaten onaylı (durum: ${current ?? 'bilinmiyor'}).`);
   const approver = userName(root);
   if (!approver) fail('git user.name ayarlı değil. Önce: git config user.name "Adınız"');
   const date = updateCrDoc(root, cr, 'Onaylandı', { approver });
-  return { number: cr.number, status: 'Onaylandı', approver, date };
+  return { kind: cr.kind, number: cr.number, status: 'Onaylandı', approver, date };
 }
 
 function cmdSetStatus({ opts }, cwd) {
@@ -211,10 +249,10 @@ function cmdSetStatus({ opts }, cwd) {
   const status = strOpt(opts, 'status');
   if (status === 'Onaylandı') fail(APPROVE_ONLY);
   if (!status || !SETTABLE_STATUSES.includes(status)) fail(`--status şu değerlerden biri olmalı: ${SETTABLE_STATUSES.join(', ')}`);
-  const cr = requireCr(root, 'Durum yalnızca bir CR branch\'inde değiştirilebilir.');
+  const cr = requireCr(root, 'Durum yalnızca bir CR veya BRD branch\'inde değiştirilebilir.');
   if (readStatus(fs.readFileSync(cr.docPath, 'utf8')) === 'Taslak') fail(APPROVE_ONLY);
   updateCrDoc(root, cr, status);
-  return { number: cr.number, status };
+  return { kind: cr.kind, number: cr.number, status };
 }
 
 function cmdStatus(_args, cwd) {
@@ -224,6 +262,8 @@ function cmdStatus(_args, cwd) {
     project: loadConfig(root).name,
     branch,
     cr: cr && {
+      kind: cr.kind,
+      prefix: cr.prefix,
       number: cr.number,
       docPath: rel(root, cr.docPath),
       status: cr.status,
@@ -233,17 +273,17 @@ function cmdStatus(_args, cwd) {
 
 function cmdMerge(_args, cwd) {
   const root = requireProject(cwd);
-  const { branch, ...cr } = requireCr(root, 'Birleştirme yalnızca bir CR branch\'inden yapılabilir.');
+  const { branch, ...cr } = requireCr(root, 'Birleştirme yalnızca bir CR veya BRD branch\'inden yapılabilir.');
   const status = readStatus(fs.readFileSync(cr.docPath, 'utf8'));
   if (!APPROVED_STATUSES.includes(status)) {
-    fail(`CR onaylanmadan birleştirilemez (durum: ${status ?? 'bilinmiyor'}). Önce 'sdlc approve' çalıştırın.`);
+    fail(`${itemId(cr)} onaylanmadan birleştirilemez (durum: ${status ?? 'bilinmiyor'}). Önce 'sdlc approve' çalıştırın.`);
   }
   requireCleanTree(root);
   const config = loadConfig(root);
 
   const origin = hasOrigin(root);
   git(root, 'checkout', 'main');
-  // CR branch'ine dönüş; başarısızsa mesaja eklenecek not döner.
+  // İş kalemi branch'ine dönüş; başarısızsa mesaja eklenecek not döner.
   const back = () => (gitRun(root, ['checkout', branch]).ok ? '' : `\nUyarı: '${branch}' branch'ine dönülemedi, şu an main üzerindesiniz.`);
   if (origin) {
     gitRun(root, ['fetch', '--quiet', 'origin']);
@@ -272,7 +312,7 @@ function cmdMerge(_args, cwd) {
   }
 
   const before = git(root, 'rev-parse', 'HEAD');
-  const merged = gitRun(root, ['merge', '--no-ff', '--no-edit', branch]);
+  const merged = gitRun(root, ['merge', '--no-ff', '--no-edit', '-m', `Merge branch '${branch}' (${itemId(cr)})`, branch]);
   if (!merged.ok) {
     const files = gitRun(root, ['diff', '--name-only', '--diff-filter=U']).out.split(/\r?\n/).filter(Boolean);
     const abort = gitRun(root, ['merge', '--abort']);
@@ -299,11 +339,11 @@ function cmdMerge(_args, cwd) {
     if (!push.ok) fail(`Birleştirme yerelde tamamlandı ancak uzak depoya gönderilemedi (git push başarısız): ${push.err}`);
     pushed = true;
   }
-  return { merged: true, commit: git(root, 'rev-parse', '--short', 'HEAD'), pushed, testCommandChanged };
+  return { kind: cr.kind, number: cr.number, merged: true, commit: git(root, 'rev-parse', '--short', 'HEAD'), pushed, testCommandChanged };
 }
 
 const LESSONS_REL = 'docs/sdlc/lessons.md';
-const LESSONS_TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'project', LESSONS_REL);
+const LESSONS_TEMPLATE = path.join(PLUGIN_TEMPLATES, LESSONS_REL);
 
 function cmdLesson({ opts }, cwd) {
   const root = requireProject(cwd);
@@ -322,15 +362,16 @@ function cmdLesson({ opts }, cwd) {
 
 function cmdAcCheck(_args, cwd) {
   const root = requireProject(cwd);
-  const cr = requireCr(root, 'Kabul kriterleri yalnızca bir CR branch\'inde kontrol edilebilir.');
+  const cr = requireCr(root, 'Kabul kriterleri yalnızca bir CR veya BRD branch\'inde kontrol edilebilir.');
   const { required, missing } = checkAcCoverage(root, cr.docPath, loadConfig(root).testPaths);
   if (missing.length) fail(`Testi olmayan kabul kriterleri: ${missing.join(', ')}`);
-  return { required, missing };
+  return { kind: cr.kind, required, missing };
 }
 
 export const COMMANDS = {
   init: cmdInit,
   'new-cr': cmdNewCr,
+  'new-brd': cmdNewBrd,
   approve: cmdApprove,
   'set-status': cmdSetStatus,
   status: cmdStatus,

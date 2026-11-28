@@ -18,6 +18,8 @@ const json = (r) => {
 function project() {
   const dir = makeTempRepo();
   initProject(dir, { name: 'deneme', testCommand: 'node -e ""' });
+  // Mevcut sistem: baseline doldurulmuş, new-cr açılabilir.
+  fs.writeFileSync(path.join(dir, 'docs', 'analysis', 'baseline', '00-sistem-ozeti.md'), '# Sistem Özeti\n\nMevcut sistem.\n');
   git(dir, 'add', '-A');
   git(dir, 'commit', '-m', 'şablonlar');
   return dir;
@@ -36,7 +38,7 @@ const read = (dir, rel) => fs.readFileSync(path.join(dir, rel), 'utf8');
 test('new-cr: ardışık numara, doküman ve INDEX satırı', () => {
   const dir = project();
   const a = json(sdlc(dir, 'new-cr', '--title', 'Sipariş İndirimi'));
-  assert.deepEqual(a, { number: '001', branch: 'cr/001-siparis-indirimi', docPath: 'docs/analysis/cr/CR-001-siparis-indirimi.md' });
+  assert.deepEqual(a, { kind: 'cr', number: '001', branch: 'cr/001-siparis-indirimi', docPath: 'docs/analysis/cr/CR-001-siparis-indirimi.md' });
   assert.equal(git(dir, 'branch', '--show-current').trim(), a.branch);
   const doc = read(dir, a.docPath);
   assert.match(doc, /^# CR-001 — Sipariş İndirimi$/m);
@@ -110,7 +112,7 @@ test('approve: doküman ve INDEX güncellenir; main ve geçersiz durumda hata', 
   assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| CR-001 \| Onay Deneme \| Onaylandı \|/);
 
   assert.equal(sdlc(dir, 'set-status', '--status', 'Bozuk').status, 1);
-  assert.deepEqual(json(sdlc(dir, 'set-status', '--status', 'Geliştirmede')), { number: '001', status: 'Geliştirmede' });
+  assert.deepEqual(json(sdlc(dir, 'set-status', '--status', 'Geliştirmede')), { kind: 'cr', number: '001', status: 'Geliştirmede' });
   assert.match(read(dir, 'docs/analysis/cr/CR-001-onay-deneme.md'), /^Onaylayan: Test Kullanici$/m);
   assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| CR-001 \| Onay Deneme \| Geliştirmede \|/);
 });
@@ -139,7 +141,7 @@ test('status: CR branch ve main', () => {
   assert.deepEqual(json(sdlc(dir, 'status')), {
     project: 'deneme',
     branch: 'cr/001-durum',
-    cr: { number: '001', docPath: 'docs/analysis/cr/CR-001-durum.md', status: 'Taslak' },
+    cr: { kind: 'cr', prefix: 'CR', number: '001', docPath: 'docs/analysis/cr/CR-001-durum.md', status: 'Taslak' },
   });
 });
 

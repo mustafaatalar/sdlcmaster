@@ -81,11 +81,11 @@ atlatma; test kapısını atlatacak bayrak veya ortam değişkeni arama; main ü
 
 Karşılaşabileceğin engeller:
 
-> "Kod değişikliği için önce bir CR açılmalı (sdlc new-cr)."
+> "Kod değişikliği için önce bir CR (ya da yeni projede BRD) açılmalı (sdlc new-cr / sdlc new-brd)."
 
-> "CR-<NNN> analizi henüz onaylanmadı. Kod yazmadan önce kullanıcının analizi onaylaması gerekiyor."
+> "<PREFIX>-<NNN> analizi henüz onaylanmadı. Kod yazmadan önce kullanıcının analizi onaylaması gerekiyor."
 
-> "main branch'ine doğrudan commit/merge yapılamaz. Değişiklikler cr/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur."
+> "main branch'ine doğrudan commit/merge yapılamaz. Değişiklikler cr/ veya brd/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur."
 
 > "main'e doğrudan push yapılamaz; birleştirme 'sdlc merge' ile yapılır."
 
