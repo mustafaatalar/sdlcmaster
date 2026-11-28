@@ -1,0 +1,11 @@
+{
+  "name": "sdlc",
+  "owner": { "name": "sdlcMaster ekibi" },
+  "plugins": [
+    {
+      "name": "sdlc",
+      "source": "./",
+      "description": "Superpowers ile uyumlu, CR tabanlı yazılım geliştirme yaşam döngüsü eklentisi"
+    }
+  ]
+}
