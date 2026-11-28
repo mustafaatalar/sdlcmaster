@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { makeTempRepo, git, runHook } from './helpers.mjs';
 import { initProject } from '../lib/init.mjs';
 import {
-  BASELINE_TEMPLATE_SENTENCE, WORK_KINDS, baselineIsTemplate, crNumberFromBranch, findWorkDoc, hasBrd,
+  BASELINE_TEMPLATE_SENTENCE, LEGACY_BASELINE_TEMPLATE_SENTENCE, WORK_KINDS, baselineIsTemplate, crNumberFromBranch, findWorkDoc, hasBrd,
   nextCrNumber, readStatus, extractAcIds, upsertIndexRow, workItemFromBranch,
 } from '../lib/analysis.mjs';
 import { crState, approvalError, NO_CR_MSG } from '../lib/cr.mjs';
@@ -96,6 +96,28 @@ test('baselineIsTemplate: şablon cümlesi her dosyada varsa true', () => {
   assert.equal(baselineIsTemplate(root), true);
   write(root, 'docs/analysis/baseline/00-sistem-ozeti.md', '# Sistem Özeti\n\nSipariş sistemi.\n');
   assert.equal(baselineIsTemplate(root), false);
+});
+
+test('baseline şablon cümlesi BRD\'den bağımsız; eski cümle de şablon sayılır', () => {
+  assert.equal(BASELINE_TEMPLATE_SENTENCE, 'Bu dosya henüz doldurulmadı; ilk iş analizinden (BRD) ya da mevcut koddan doldurulur.');
+  assert.equal(LEGACY_BASELINE_TEMPLATE_SENTENCE, 'İlk analiz (CR-001) sırasında doldurulur.');
+  for (const f of fs.readdirSync(path.join(TEMPLATES, 'docs', 'analysis', 'baseline'))) {
+    assert.doesNotMatch(read(path.join(TEMPLATES, 'docs', 'analysis', 'baseline'), f), /CR-001/, f);
+  }
+  // Bu değişiklikten önce kurulmuş projeler (eski cümle) hâlâ şablon sayılır; karışık durum da.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-bl-'));
+  write(root, 'docs/analysis/baseline/00-sistem-ozeti.md', `# Sistem Özeti\n\nSistem ne yapar? ${LEGACY_BASELINE_TEMPLATE_SENTENCE}\n`);
+  write(root, 'docs/analysis/baseline/01-is-surecleri.md', `# İş Süreçleri\n\n${BASELINE_TEMPLATE_SENTENCE}\n`);
+  assert.equal(baselineIsTemplate(root), true);
+  write(root, 'docs/analysis/baseline/00-sistem-ozeti.md', '# Sistem Özeti\n\nSipariş sistemi.\n');
+  assert.equal(baselineIsTemplate(root), false);
+});
+
+test('proje şablonları: INDEX başlığı ve CLAUDE.md BRD/CR kuralı', () => {
+  const index = read(TEMPLATES, 'docs/analysis/INDEX.md');
+  assert.match(index, /^# İş Analizleri Dizini$/m);
+  assert.ok(index.includes('BRD') && index.includes('CR'));
+  assert.ok(read(TEMPLATES, 'CLAUDE.md').includes('İlk iş analizi BRD\'dir (sdlc:brd-analysis); sonraki değişiklikler CR\'dır (sdlc:cr-analysis).'));
 });
 
 test('upsertIndexRow: BRD öneki aynı tabloya yazılır', () => {

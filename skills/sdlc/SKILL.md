@@ -30,21 +30,30 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
 1. `node "<eklenti>/bin/sdlc.mjs" status` çalıştır.
    - "Bu proje SDLC'ye hazır değil" hatası → kullanıcıya "Bu proje henüz ekip sürecine hazırlanmamış,
      hazırlayayım mı?" diye sor; evet derse `project-init` skill'ine geç.
-   - Başarılıysa JSON'daki `branch` ve `cr` (`number`, `status`) alanlarına göre devam et.
-2. Baseline kontrolü: `docs/analysis/baseline/` altındaki 4 dosyayı oku. Hâlâ yalnızca şablon metnini
-   ("İlk analiz (CR-001) sırasında doldurulur.") içeriyorlarsa kullanıcıya "Bu projede sistemin bugün ne
-   yaptığını anlatan doküman yok, mevcut koddan çıkarayım mı?" diye sor. Evet → `baseline-analysis`.
-   Hayır → devam et, CR analizinin etki analizinde baseline eksikliğini belirt. Aynı oturumda tekrar sorma.
-3. Kullanıcı yeni bir iş istiyorsa → `cr-analysis`. Açık bir CR'da yarım iş varsa önce onu ne yapacağını sor
-   (bitirelim mi, kenara mı koyalım). Yeni CR açmak için çalışma klasöründe kaydedilmemiş değişiklik olmamalı.
-4. Aktif CR'ın durumuna göre (sıra her zaman: onay → `Geliştirmede` → kaydet ve gönder → plan → TDD):
-   - `Taslak` → `cr-analysis` onay döngüsüne devam et. Onay olmadan kod yazma.
-   - `Onaylandı` → `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede` çalıştır, CR dokümanını
+   - Başarılıysa JSON'daki `branch` ve `cr` alanlarına göre devam et. `cr` bu branch'teki aktif iştir
+     (`cr.kind`: `cr` değişiklik talebi, `brd` yeni ürünün ilk iş analizi; `number`, `status`); `null` ise
+     aktif iş yoktur.
+2. Aktif iş yoksa ve kullanıcı yeni bir iş istiyorsa projenin durumuna bak:
+   - `docs/analysis/brd/` altında BRD yok, `docs/analysis/cr/` altında `CR-000` dışında CR yok ve
+     `docs/analysis/baseline/` dosyaları hâlâ doldurulmamış (şablon cümlesini içeriyor) ise:
+     - Projede uygulama kodu yoksa veya yalnızca SDLC dosyaları / boş bir iskelet varsa bu yeni bir üründür
+       → `brd-analysis` (ilk analiz BRD'dir, `new-brd`).
+     - Gerçek uygulama kodu varsa önce kullanıcıya "Bu projede sistemin bugün ne yaptığını anlatan doküman
+       yok, mevcut koddan çıkarayım mı?" diye sor; evet → `baseline-analysis`. Bu adım yapılmadan yeni CR
+       açılamaz. Aynı oturumda tekrar sorma.
+   - Aksi halde → `cr-analysis`.
+3. Aktif bir işte yarım iş varsa önce onu ne yapacağını sor (bitirelim mi, kenara mı koyalım). Yeni bir iş
+   açmak için çalışma klasöründe kaydedilmemiş değişiklik olmamalı.
+4. Aktif işin durumuna göre (`cr/` ve `brd/` branch'lerinde aynı; sıra her zaman: onay → `Geliştirmede` →
+   kaydet ve gönder → plan → TDD). Aşağıda "analiz skill'i" `cr.kind` `brd` ise `brd-analysis`, `cr` ise
+   `cr-analysis` demektir:
+   - `Taslak` → analiz skill'inin onay döngüsüne devam et. Onay olmadan kod yazma.
+   - `Onaylandı` → `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede` çalıştır, analiz dokümanını
      ve INDEX'i commit et, origin varsa `git push -u origin <branch>` ile gönder. Sonra
      `superpowers:writing-plans` ile planı yaz; plan dosyasını (`docs/superpowers/plans/` altında) ayrıca
      commit et ve push et. Ardından planı TDD ile uygula (`superpowers:test-driven-development`, uygunsa
      `superpowers:subagent-driven-development`).
-   - `Geliştirmede` (ör. yeni bir oturumda kalınan yerden devam) → `docs/superpowers/plans/` altında bu CR'ın
+   - `Geliştirmede` (ör. yeni bir oturumda kalınan yerden devam) → `docs/superpowers/plans/` altında bu işin
      planını bul (yoksa `superpowers:writing-plans` ile yaz ve commit et), tamamlanmış adımları ve son
      commit'leri kontrol et, kalan adımlarla TDD'ye devam et. Kullanıcıya nerede kaldığını sade dille söyle.
    - `Önizlemede` → önizleme adımı henüz kurulu değil; geliştirme bitmiş sayılır, 5. adımdan devam et.
@@ -56,18 +65,21 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
    - `node "<eklenti>/bin/sdlc.mjs" ac-check` çalıştır; eksik kriter varsa testini yaz.
    - `.sdlc/config.json` içindeki `testCommand` ile testleri çalıştır.
    - Sistem bugün nasıl çalışıyorsa `docs/analysis/baseline/` içindeki ilgili bölümü güncelle (aynı branch'te).
+     BRD'de bu adım yoktur: baseline birleştirmeden sonra BRD'den türetilir (6. adım).
    - Kalan tüm değişiklikleri (baseline dahil) commit et ve origin varsa `git push -u origin <branch>` ile
      gönder. Birleştirme yalnızca çalışma klasörü temizken yapılabilir.
    - Kullanıcıya sade Türkçe rapor ver: ne yapıldı, hangi kabul kriterleri testle doğrulandı, sonuç.
    - "Önizlemeye çıkaralım mı?" sorusunun yerine şimdilik şunu söyle: önizleme ve deploy adımı henüz kurulu
      değil, ileride eklenecek; değişikliği inceleyip onaylarsa ana sürüme birleştirebiliriz.
-6. CR onaylı ve geliştirme bitmişken kullanıcı açıkça "onaylıyorum", "birleştir" veya "deploy et" derse:
+6. Analiz onaylı ve geliştirme bitmişken kullanıcı açıkça "onaylıyorum", "birleştir" veya "deploy et" derse:
    `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır. "Tamam", "olur" gibi belirsiz cevaplarda "Ana sürüme
    birleştireyim mi?" diye açıkça sor; onayı kendin çıkarma. Komut ana sürümü günceller, birleştirir, testleri
    yeniden çalıştırır (başarısızsa birleştirmeyi geri alır) ve remote varsa gönderir. Sonucu sade dille söyle;
    "deploy et" dendiyse deploy kurulana kadar yalnızca birleştirme yapılır: deploy'un henüz olmadığını açıkça
      söyle ve sunucuya hiçbir yolla (ssh, scp, rsync, panel, başka araç) bağlanma; bu bir hook ile de engellenir.
-   - Hata "Çakışma var: ..." ise (ana sürüm bu CR açıldıktan sonra başka bir CR ile değişti): CR branch'inde
+   - Birleştirilen iş bir BRD ise (`cr.kind` `brd`) ardından `baseline-analysis` skill'ini "BRD'den türet"
+     modunda kullan; sonraki her yeni istek bir CR'dır.
+   - Hata "Çakışma var: ..." ise (ana sürüm bu iş açıldıktan sonra başka bir değişiklikle değişti): iş branch'inde
      `git merge main` çalıştır, çakışan dosyaları çöz (`docs/` altındaki çakışmalarda iki tarafın satırlarını
      da koru), commit et ve `merge` komutunu tekrar çalıştır. Kullanıcıya sade dille anlat: "Bu arada ana
      sürüme başka bir değişiklik girmiş; iki değişikliği birleştirdim, şimdi tekrar deniyorum." Kod

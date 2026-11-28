@@ -23,8 +23,11 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
 2. `node "<eklenti>/bin/sdlc.mjs" new-cr --title "<başlık>"` çalıştır. Çıktıda `number` (NNN), `branch` ve
    `docPath` gelir. Kaydedilmemiş değişiklik hatası gelirse kullanıcıya sor; onun onayıyla bunları ya mevcut
    CR branch'inde commit et ya da `git stash` ile kenara koy. main üzerinde asla commit etme.
+   "Bu projede henüz iş analizi yok" hatası gelirse bunu aşmaya çalışma: `sdlc` skill'ine dön; yeni ürün ise
+   ilk analiz `brd-analysis` ile BRD olarak, mevcut kod varsa önce `baseline-analysis` ile yapılır.
 3. Yazmaya başlamadan ÖNCE oku:
-   - `docs/analysis/INDEX.md` (tüm CR'ların listesi),
+   - `docs/analysis/INDEX.md` (tüm BRD ve CR'ların listesi),
+   - `docs/analysis/brd/` altındaki BRD (varsa; ürünün ilk iş analizi, `_SABLON.md` hariç),
    - `docs/analysis/baseline/` klasöründeki dosyaların tamamı,
    - `docs/analysis/cr/` altında konusu veya etkilediği modüller bu istekle örtüşen her önceki CR
      (emin değilsen hepsini oku; `_SABLON.md` hariç),

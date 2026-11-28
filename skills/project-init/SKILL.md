@@ -70,10 +70,14 @@ description: "Bir projeyi ekip SDLC sürecine hazırlar: gerekirse sürüm takib
    - Testler başarısızsa ve kullanıcı 6. adımda düzeltmeyi onayladıysa testleri burada düzelt.
    Bu değişiklikleri commit et (testler otomatik çalışır), origin varsa push et.
 9. Oluşanları sade dille anlat: `.sdlc/config.json` (proje ayarları ve test komutu), `CLAUDE.md` (her
-   oturumda Claude'a verilen kurallar), `docs/analysis/` (değişiklik talepleri dizini, sistemin bugünkü
-   halini anlatan dokümanlar, analiz şablonu), `docs/sdlc/lessons.md` (projeye özel dersler). `skipped`
+   oturumda Claude'a verilen kurallar), `docs/analysis/` (iş analizleri dizini, sistemin bugünkü
+   halini anlatan dokümanlar, BRD ve CR şablonları), `docs/sdlc/lessons.md` (projeye özel dersler). `skipped`
    içindeki dosyalara dokunulmadığını söyle.
 10. "Bu kurulumu ana sürüme alayım mı?" diye sor. Kullanıcı açıkça onaylarsa ("onaylıyorum", "evet, al")
     `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır ve sonucu söyle. "Tamam", "olur" gibi belirsiz
-    cevaplarda tekrar açıkça sor; onayı kendin çıkarma. Ardından mevcut sistemin dokümanı için
-    `baseline-analysis` öner (yeni ve boş bir projede bu adım atlanır; ilk analiz CR-001 olur).
+    cevaplarda tekrar açıkça sor; onayı kendin çıkarma.
+11. Kullanıcıya sıradaki adımı sade dille söyle:
+    - Yeni ve boş bir proje (uygulama kodu yok ya da yalnızca boş bir iskelet): ilk adım ürünün iş
+      gereksinimlerini birlikte yazmaktır; istediğinde `brd-analysis` ile ilk iş analizi (BRD) başlar.
+    - Mevcut kodu olan proje: önce sistemin bugün ne yaptığını anlatan doküman çıkarılır
+      (`baseline-analysis`); yeni değişiklikler bundan sonra açılır.

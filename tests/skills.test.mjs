@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SKILLS = ['sdlc', 'cr-analysis', 'baseline-analysis', 'project-feedback', 'project-init'];
+const SKILLS = ['sdlc', 'brd-analysis', 'cr-analysis', 'baseline-analysis', 'project-feedback', 'project-init'];
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const skill = (name) => read(`skills/${name}/SKILL.md`);
 
@@ -63,7 +63,7 @@ test('cr-analysis: approve, INDEX.md ve baseline geçer; onay açık olmalı', (
 
 test('sdlc: superpowers:writing-plans ve diğer skill yönlendirmeleri geçer', () => {
   const md = skill('sdlc');
-  for (const s of ['superpowers:writing-plans', 'project-init', 'baseline-analysis', 'cr-analysis', 'status', 'merge', 'ac-check']) {
+  for (const s of ['superpowers:writing-plans', 'project-init', 'baseline-analysis', 'brd-analysis', 'new-brd', 'cr-analysis', 'status', 'merge', 'ac-check', 'Aktif iş']) {
     assert.ok(md.includes(s), `sdlc "${s}" içermeli`);
   }
   const desc = frontmatter(md).description;
@@ -78,8 +78,10 @@ test('akış boşlukları: durum yönlendirmesi, push, onay koruması', () => {
   const cr = skill('cr-analysis');
   assert.ok(cr.indexOf('sdlc.mjs" status') !== -1 && cr.indexOf('sdlc.mjs" status') < cr.indexOf('sdlc.mjs" approve'), 'cr-analysis approve öncesi status kontrol etmeli');
   assert.ok(cr.includes('git stash'));
-  // Her iki skill'de aynı sıra: approve → set-status Geliştirmede → writing-plans
-  for (const md of [sdlcMd, cr]) {
+  const brd = skill('brd-analysis');
+  assert.ok(brd.indexOf('sdlc.mjs" status') !== -1 && brd.indexOf('sdlc.mjs" status') < brd.indexOf('sdlc.mjs" approve'), 'brd-analysis approve öncesi status kontrol etmeli');
+  // Üç skill'de aynı sıra: approve → set-status Geliştirmede → writing-plans
+  for (const md of [sdlcMd, cr, brd]) {
     const i = md.indexOf('set-status --status Geliştirmede');
     assert.ok(i !== -1 && i < md.indexOf('superpowers:writing-plans', i), 'set-status writing-plans\'ten önce gelmeli');
   }
@@ -129,4 +131,37 @@ test('cr-analysis: Onaylandı durumunda onay geliştirmeye geçirir; INDEX modü
   assert.ok(md.includes('Etkilenen modüller'));
   const sdlcMd = skill('sdlc');
   assert.ok(sdlcMd.includes('Çakışma var') && sdlcMd.includes('git merge main'));
+});
+
+test('brd-analysis: yeni ürünün ilk analizi; açık onay, kabul kriterleri, sonrası baseline', () => {
+  const md = skill('brd-analysis');
+  for (const s of ['new-brd', 'approve', 'INDEX.md', 'Etkilenen modüller', 'superpowers:writing-plans', 'onaylıyorum', '"Tamam"', 'AC-<NNN>-<NN>', 'Given', 'When', 'Then', 'project-feedback', 'baseline-analysis', "BRD'den türet", 'tek soru', 'git push -u origin <branch>']) {
+    assert.ok(md.includes(s), `brd-analysis "${s}" içermeli`);
+  }
+  for (let i = 1; i <= 12; i++) assert.match(md, new RegExp(`\\b${i}\\. [A-ZÇĞİÖŞÜ]`), `brd-analysis ${i}. bölümü anmalı`);
+  const onay = md.slice(md.indexOf('## Onay'), md.indexOf('## Geliştirmeye geçiş'));
+  assert.match(onay, /`Onaylandı` ise[^`]*"Geliştirmeye geçiş"/);
+  assert.match(onay, /`Geliştirmede` veya `Önizlemede` ise[\s\S]*birleştirme adımına/);
+});
+
+test('sdlc: iş yokken proje durumuna göre BRD, baseline veya CR; brd/ rotaları CR ile aynı', () => {
+  const md = skill('sdlc');
+  for (const s of ['`cr.kind`', 'brd/', 'brd-analysis', 'baseline-analysis', 'cr-analysis']) assert.ok(md.includes(s), `sdlc "${s}" içermeli`);
+  assert.doesNotMatch(md, /İlk analiz \(CR-001\)/, 'eski şablon cümlesine bağlı kalmamalı');
+  assert.doesNotMatch(md, /Aktif CR/);
+});
+
+test('cr-analysis okuma sırası INDEX → BRD → baseline → CR\'lar; iş analizi yoksa sdlc\'ye döner', () => {
+  const md = skill('cr-analysis');
+  const order = ['docs/analysis/INDEX.md', 'docs/analysis/brd/', 'docs/analysis/baseline/', 'docs/analysis/cr/', 'docs/sdlc/lessons.md'].map((s) => md.indexOf(s));
+  assert.ok(order.every((i, k) => i !== -1 && (k === 0 || order[k - 1] < i)), `okuma sırası yanlış: ${order}`);
+  assert.ok(md.includes('henüz iş analizi yok'));
+});
+
+test('baseline-analysis BRD\'den türet modu; project-init sonraki adımı söyler', () => {
+  const bl = skill('baseline-analysis');
+  assert.ok(bl.includes("BRD'den türet") && bl.includes('docs/analysis/brd/'));
+  const init = skill('project-init');
+  assert.ok(init.includes('brd-analysis') && init.includes('baseline-analysis'));
+  assert.doesNotMatch(init, /ilk analiz CR-001/i);
 });
