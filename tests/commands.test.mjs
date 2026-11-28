@@ -147,3 +147,26 @@ test('satır devamı belirteçleri birleştirir', () => {
   assert.deepEqual(ops('git comm\\\nit -m x'), [C]);
   assert.deepEqual(ops("echo 'a\\\ngit push'"), []);
 });
+
+test('yönlendirme sonrası & arka plandır; >& yönlendirmedir', () => {
+  assert.deepEqual(parseGitOps('cd x 2>&1 & git push')[0].dirs, []);
+  assert.deepEqual(parseGitOps('cd x >/dev/null 2>&1& git push')[0].dirs, []);
+  assert.deepEqual(parseGitOps('cd x &>/dev/null & git push')[0].dirs, []);
+  assert.deepEqual(parseGitOps('cd x 2>&1; git push')[0].dirs, ['x']);
+  assert.deepEqual(parseGitOps('cd x >&2 && git push')[0].dirs, ['x']);
+});
+
+test('env -S bitişik / uzun biçim, timeout uzun seçenekleri', () => {
+  assert.deepEqual(ops("env -S'git commit -am x'"), [{ op: 'commit', all: true }]);
+  assert.deepEqual(ops("env --split-string='git push'"), [P]);
+  assert.deepEqual(ops('env --split-string "git push"'), [P]);
+  assert.deepEqual(ops('timeout --kill-after 1 5 git push'), [P]);
+  assert.deepEqual(ops('timeout --kill-after=1 --signal TERM 5 git push'), [P]);
+});
+
+test('boru hattındaki süslü grupta cd taşınmaz', () => {
+  assert.deepEqual(parseGitOps('{ cd x; } | true; git push')[0].dirs, []);
+  assert.deepEqual(parseGitOps('true | { cd x; }; git push')[0].dirs, []);
+  assert.deepEqual(parseGitOps('{ cd x; }; git push')[0].dirs, ['x']);
+  assert.deepEqual(parseGitOps('{ cd x; } && git push')[0].dirs, ['x']);
+});

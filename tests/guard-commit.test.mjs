@@ -217,3 +217,14 @@ test('cd boru hattında kalıcı değil -> 2', () => {
   assert.equal(bash(root, `cd ${other} | true; git commit -am x`).code, 2);
   assert.equal(bash(root, `git add -A && git \\\n commit -m x`).code, 2);
 });
+
+test('başarısız cd: var olmayan dizin SDLC dışı repo altında -> cwd projesi kapıda', () => {
+  const root = makeTempRepo({ branch: 'cr/001-a' });
+  setTest(root, FAIL);
+  write(root, 'src/a.js');
+  const other = makeTempRepo({ sdlc: false });
+  assert.equal(bash(root, `cd ${other}/nope; git commit -am x`).code, 2);
+  assert.equal(bash(root, `cd ${other}/nope || git commit -am x`).code, 2);
+  assert.equal(bash(root, `cd ${other} && git commit -am x`).code, 0);
+  assert.equal(bash(root, `{ cd ${other}; } | true; git commit -am x`).code, 2);
+});
