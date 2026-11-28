@@ -170,3 +170,46 @@ test('boru hattındaki süslü grupta cd taşınmaz', () => {
   assert.deepEqual(parseGitOps('{ cd x; }; git push')[0].dirs, ['x']);
   assert.deepEqual(parseGitOps('{ cd x; } && git push')[0].dirs, ['x']);
 });
+
+const sw = (c) => parseGitOps(c).filter((o) => o.op === 'switch').map(({ target, create }) => ({ target, create }));
+
+test('checkout/switch: hedef branch kaydedilir', () => {
+  assert.deepEqual(sw('git checkout main'), [{ target: 'main', create: false }]);
+  assert.deepEqual(sw('git switch main'), [{ target: 'main', create: false }]);
+  assert.deepEqual(sw('git checkout -q -f cr/001-a'), [{ target: 'cr/001-a', create: false }]);
+  assert.deepEqual(sw('git checkout -b cr/002-x main'), [{ target: 'cr/002-x', create: true }]);
+  assert.deepEqual(sw('git checkout -B yeni'), [{ target: 'yeni', create: true }]);
+  assert.deepEqual(sw('git switch -c yeni'), [{ target: 'yeni', create: true }]);
+  assert.deepEqual(sw('git switch -C yeni origin/main'), [{ target: 'yeni', create: true }]);
+  assert.deepEqual(sw('git checkout --track origin/cr/003-y'), [{ target: 'cr/003-y', create: true }]);
+  assert.deepEqual(sw('git checkout -'), [{ target: null, create: false }]);
+  assert.deepEqual(sw('git switch --detach HEAD~1'), [{ target: null, create: false }]);
+  assert.deepEqual(sw('git checkout $B'), [{ target: null, create: false }]);
+  assert.deepEqual(parseGitOps('git -C x checkout main')[0].dirs, ['x']);
+});
+
+test('checkout: dosya geri yükleme branch değişimi değildir', () => {
+  assert.deepEqual(sw('git checkout -- a.js'), []);
+  assert.deepEqual(sw('git checkout main -- a.js'), []);
+  assert.deepEqual(sw('git checkout main a.js'), []);
+  assert.deepEqual(sw('git checkout -p'), []);
+  assert.deepEqual(sw('git checkout'), []);
+});
+
+test('switch işlemi commit/merge sırasını korur', () => {
+  assert.deepEqual(parseGitOps('git checkout main && git commit -m x').map((o) => o.op), ['switch', 'commit']);
+  assert.deepEqual(parseGitOps('git switch main; git merge --no-ff cr/001-x').map((o) => o.op), ['switch', 'merge']);
+});
+
+test('push: main/master hedefli refspec işaretlenir', () => {
+  const toMain = (c) => parseGitOps(c).find((o) => o.op === 'push').toMain;
+  for (const c of ['git push origin HEAD:main', 'git push origin x:refs/heads/main', 'git push origin :main',
+    'git push origin main', 'git push -u origin master', 'git push origin +cr/001-a:main', 'git push --delete origin main',
+    'git push --all origin', 'git push --mirror', 'git push origin "$B"', 'git push --repo origin -f HEAD:main']) {
+    assert.equal(toMain(c), true, c);
+  }
+  for (const c of ['git push', 'git push origin', 'git push -u origin cr/001-a', 'git push origin main:cr/001-a',
+    'git push origin HEAD', 'git push -o ci.skip origin cr/001-a', 'git push origin mainline']) {
+    assert.equal(toMain(c), false, c);
+  }
+});

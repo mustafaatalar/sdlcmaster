@@ -266,3 +266,43 @@ test('onay kapısı: CR dışı branch veya dokümansız CR branch\'inde kod com
   write(nodoc, 'src/a.js');
   assert.match(bash(nodoc, 'git commit -am x').stderr, /CR-003 analizi henüz onaylanmadı/);
 });
+
+const PUSH_MAIN = /main'e doğrudan push yapılamaz; birleştirme 'sdlc merge' ile yapılır\./;
+const MAIN = /main branch'ine doğrudan commit\/merge yapılamaz/;
+
+test('zincirde main\'e geçip commit/merge -> 2', () => {
+  const root = crRepo('cr/001-a');
+  write(root, 'src/a.js');
+  assert.match(bash(root, 'git checkout main && git add -A && git commit -m x').stderr, MAIN);
+  assert.match(bash(root, 'git switch main; git merge --no-ff cr/001-a').stderr, MAIN);
+  assert.match(bash(root, 'git checkout - && git commit -am x').stderr, MAIN);
+  assert.match(bash(root, 'git checkout HEAD~1 && git merge x').stderr, MAIN);
+  assert.equal(bash(root, 'git checkout main && git checkout cr/001-a && git add -A && git commit -m x').code, 0);
+  assert.equal(bash(root, 'git checkout -- src/a.js && git add -A && git commit -m x').code, 0);
+  assert.equal(bash(root, 'git checkout main').code, 0);
+});
+
+test('zincirde başka CR branch\'ine geçiş: o branch\'in dokümanı okunur', () => {
+  const root = crRepo('cr/001-a');
+  git(root, 'checkout', '-q', '-b', 'cr/002-b', 'main');
+  write(root, 'docs/analysis/cr/CR-002-b.md', '# CR-002\n\nDurum: Taslak\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'taslak');
+  git(root, 'checkout', '-q', 'cr/001-a');
+  write(root, 'src/a.js');
+  assert.match(bash(root, 'git checkout cr/002-b && git add -A && git commit -m x').stderr, /CR-002 analizi henüz onaylanmadı/);
+  assert.match(bash(root, 'git checkout -b ozellik/y && git add -A && git commit -m x').stderr, /önce bir CR açılmalı/);
+});
+
+test('main hedefli push -> 2; düz push ve CR push -> 0', () => {
+  const root = crRepo('cr/001-a');
+  for (const c of ['git push origin HEAD:main', 'git push origin x:refs/heads/main', 'git push origin :main', 'git push origin main']) {
+    const r = bash(root, c);
+    assert.equal(r.code, 2, c);
+    assert.match(r.stderr, PUSH_MAIN);
+  }
+  assert.equal(bash(root, 'git push -u origin cr/001-a').code, 0);
+  assert.equal(bash(root, 'git push').code, 0);
+  const plain = makeTempRepo({ sdlc: false });
+  assert.equal(bash(plain, 'git push origin HEAD:main').code, 0);
+});

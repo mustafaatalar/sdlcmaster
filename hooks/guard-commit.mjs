@@ -6,7 +6,7 @@ import { toplevelOf, sdlcRootOf } from '../lib/project.mjs';
 import { runCommand } from '../lib/run.mjs';
 import { approvalError, crState } from '../lib/cr.mjs';
 import {
-  currentBranch, stagedFiles, trackedModifiedFiles, untrackedFiles, unpushedFiles, isDocsPath,
+  currentBranch, gitRun, stagedFiles, trackedModifiedFiles, untrackedFiles, unpushedFiles, isDocsPath,
 } from '../lib/git.mjs';
 
 function block(msg) {
@@ -28,6 +28,7 @@ const ops = parseGitOps(command);
 if (ops.length === 0) process.exit(0);
 
 const baseCwd = input.cwd || process.cwd();
+const PUSH_MAIN_MSG = "main'e doğrudan push yapılamaz; birleştirme 'sdlc merge' ile yapılır.";
 const MAIN_MSG = "main branch'ine doğrudan commit/merge yapılamaz. Değişiklikler cr/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur.";
 
 const configs = new Map();
@@ -53,16 +54,23 @@ function gate(root, what) {
   }
 }
 
-// İşlemin gerçekten çalışabileceği SDLC proje kökleri. Zincirdeki bir dizin yoksa `cd`
-// başarısız olur ve komut cwd'de kalır; bu durumda cwd'nin projesi de kapıdan geçirilir.
-function sdlcRootsFor(op) {
-  const roots = new Set();
+// İşlemin çalışacağı dizin (zincirdeki cd'ler ve git -C değerleri uygulanmış) ve bu yoldaki bir
+// dizinin var olmayıp olmadığı.
+function opDir(op) {
   let cur = path.resolve(baseCwd);
   let missing = false;
   for (const d of op.dirs) {
     cur = path.resolve(cur, d);
     if (!fs.existsSync(cur)) missing = true;
   }
+  return { cur, missing };
+}
+
+// İşlemin gerçekten çalışabileceği SDLC proje kökleri. Zincirdeki bir dizin yoksa `cd`
+// başarısız olur ve komut cwd'de kalır; bu durumda cwd'nin projesi de kapıdan geçirilir.
+function sdlcRootsFor(op) {
+  const roots = new Set();
+  const { cur, missing } = opDir(op);
   const target = toplevelOf(cur);
   if (target !== null) {
     const r = sdlcRootOf(target);
@@ -75,19 +83,42 @@ function sdlcRootsFor(op) {
   return [...roots];
 }
 
+const MAIN_LIKE = { branch: 'main', ref: null };
+
+// Zincirdeki checkout/switch sonrası etkin branch: { branch, ref } (ref: CR dokümanının okunacağı ref;
+// null ise çalışma ağacı). Branch değişimi değilse (dosya geri yükleme) undefined. Çözülemeyen hedef
+// (`-`, değişken, commit/etiket, ayrık HEAD) güvenlik için main sayılır.
+function resolveSwitch(root, op) {
+  const t = op.target;
+  if (t === null) return MAIN_LIKE;
+  if (op.create) return { branch: t, ref: null };
+  if (gitRun(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${t}`]).ok) return { branch: t, ref: `refs/heads/${t}` };
+  const remote = gitRun(root, ['for-each-ref', '--format=%(refname)', 'refs/remotes']).out
+    .split(/\r?\n/).find((r) => r.split('/').slice(3).join('/') === t);
+  if (remote) return { branch: t, ref: remote };
+  if (fs.existsSync(path.resolve(opDir(op).cur, t))) return undefined;
+  return MAIN_LIKE;
+}
+
 const allDocs = (files) => files.every(isDocsPath);
+const isMain = (b) => b === 'main' || b === 'master';
+const effective = new Map(); // kök -> zincirdeki son branch değişimi
 
 for (const op of ops) {
   for (const root of sdlcRootsFor(op)) {
-    getConfig(root);
-    if (op.op === 'commit' || op.op === 'merge') {
-      const branch = currentBranch(root);
-      if (branch === 'main' || branch === 'master') block(MAIN_MSG);
+    if (op.op === 'switch') {
+      const eff = resolveSwitch(root, op);
+      if (eff !== undefined) effective.set(root, eff);
+      continue;
     }
+    getConfig(root);
+    if (op.op === 'push' && op.toMain) block(PUSH_MAIN_MSG);
+    const eff = effective.get(root) ?? { branch: currentBranch(root), ref: null };
+    if ((op.op === 'commit' || op.op === 'merge') && isMain(eff.branch)) block(MAIN_MSG);
     if (op.op === 'commit') {
       const files = new Set([...stagedFiles(root), ...trackedModifiedFiles(root), ...untrackedFiles(root)]);
       if (files.size > 0 && !allDocs([...files])) {
-        const err = approvalError(crState(root));
+        const err = approvalError(crState(root, eff));
         if (err !== null) block(err);
         gate(root, 'commit');
       }

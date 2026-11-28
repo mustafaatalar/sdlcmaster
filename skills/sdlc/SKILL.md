@@ -81,6 +81,8 @@ Karşılaşabileceğin engeller:
 
 > "main branch'ine doğrudan commit/merge yapılamaz. Değişiklikler cr/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur."
 
+> "main'e doğrudan push yapılamaz; birleştirme 'sdlc merge' ile yapılır."
+
 - "Testler başarısız, commit engellendi." veya "... push engellendi." → testleri düzelt, sonra tekrar dene.
   Kullanıcıya hangi davranışın bozulduğunu sade dille özetle; kod bilgisi bekleme.
 - Yalnızca `docs/` altındaki değişikliklerin commit'i ve push'u test kapısından geçmez.
