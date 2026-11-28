@@ -133,7 +133,9 @@ CR analiz dokümanı bölümleri (sade dil, kodlama bilmeyen biri okuyup onaylay
 11. Durum bloğu: Taslak / Onaylandı (kim, ne zaman) / Geliştirmede / Önizlemede / Canlıda (dev)
 
 Merge sonrası baseline'ın etkilenen bölümü güncellenir (baseline "bugünkü sistem"i anlatır; CR dokümanları
-"ne zaman, neden değişti"yi). Yeni projelerde ilk analiz CR-001 olur ve baseline ondan türetilir.
+"ne zaman, neden değişti"yi). Yeni projelerde ilk analiz bir BRD'dir (`BRD-001`; ayrıntı:
+`2026-11-29-brd-ve-uzak-baglanti-engeli-design.md`); baseline birleştirmeden sonra BRD'den türetilir ve sonraki
+her değişiklik bir CR'dır.
 
 ### 5.4 Zorunlu kurallar
 

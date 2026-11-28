@@ -34,13 +34,14 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
      (`cr.kind`: `cr` değişiklik talebi, `brd` yeni ürünün ilk iş analizi; `number`, `status`); `null` ise
      aktif iş yoktur.
 2. Aktif iş yoksa ve kullanıcı yeni bir iş istiyorsa projenin durumuna bak:
-   - `docs/analysis/brd/` altında BRD yok, `docs/analysis/cr/` altında `CR-000` dışında CR yok ve
+   - `docs/analysis/brd/` altında BRD yok (`_SABLON.md` hariç), `docs/analysis/cr/` altında `CR-000` dışında CR yok ve
      `docs/analysis/baseline/` dosyaları hâlâ doldurulmamış (şablon cümlesini içeriyor) ise:
      - Projede uygulama kodu yoksa veya yalnızca SDLC dosyaları / boş bir iskelet varsa bu yeni bir üründür
        → `brd-analysis` (ilk analiz BRD'dir, `new-brd`).
      - Gerçek uygulama kodu varsa önce kullanıcıya "Bu projede sistemin bugün ne yaptığını anlatan doküman
        yok, mevcut koddan çıkarayım mı?" diye sor; evet → `baseline-analysis`. Bu adım yapılmadan yeni CR
-       açılamaz. Aynı oturumda tekrar sorma.
+       açılamaz. Kullanıcı istemezse yeni değişikliklerin ancak bu doküman yazıldıktan sonra başlayabileceğini
+       sade dille söyle ve bir sonraki istekte yeniden öner.
    - Aksi halde → `cr-analysis`.
 3. Aktif bir işte yarım iş varsa önce onu ne yapacağını sor (bitirelim mi, kenara mı koyalım). Yeni bir iş
    açmak için çalışma klasöründe kaydedilmemiş değişiklik olmamalı.
@@ -75,8 +76,7 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
    `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır. "Tamam", "olur" gibi belirsiz cevaplarda "Ana sürüme
    birleştireyim mi?" diye açıkça sor; onayı kendin çıkarma. Komut ana sürümü günceller, birleştirir, testleri
    yeniden çalıştırır (başarısızsa birleştirmeyi geri alır) ve remote varsa gönderir. Sonucu sade dille söyle;
-   "deploy et" dendiyse deploy kurulana kadar yalnızca birleştirme yapılır: deploy'un henüz olmadığını açıkça
-     söyle ve sunucuya hiçbir yolla (ssh, scp, rsync, panel, başka araç) bağlanma; bu bir hook ile de engellenir.
+   "deploy et" dendiyse deploy kurulana kadar yalnızca birleştirme yapılır ve aşağıdaki deploy kuralı geçerlidir.
    - Birleştirilen iş bir BRD ise (`cr.kind` `brd`) ardından `baseline-analysis` skill'ini "BRD'den türet"
      modunda kullan; sonraki her yeni istek bir CR'dır.
    - Hata "Çakışma var: ..." ise (ana sürüm bu iş açıldıktan sonra başka bir değişiklikle değişti): iş branch'inde
@@ -91,6 +91,8 @@ Eklentinin kuralları otomatik uygulanır; engellendiğinde nedeni kullanıcıya
 aşmaya çalışma. Asla dosyaları Bash yönlendirmesi, `sed`, `tee` vb. ile değiştirerek düzenleme engelini
 atlatma; test kapısını atlatacak bayrak veya ortam değişkeni arama; main üzerinde elle commit/merge yapma.
 
+Deploy henüz kurulu değil: kullanıcı "deploy et", "yayına al", "sunucuya koy" gibi bir şey istediğinde (her durumda; birleştirmeden sonra ana sürümdeyken de) bunu açıkça söyle ve hiçbir sunucuya, panele, hosting'e veya bulut aracına hiçbir yolla bağlanma (ssh, scp, rsync, `docker -H` / `DOCKER_HOST` / `docker context`, deploy remote'una `git push`, ftp veya curl ile yükleme, bulut CLI'leri). Sunucuya elle bağlanma bir hook ile de engellenir.
+
 Karşılaşabileceğin engeller:
 
 > "Kod değişikliği için önce bir CR (ya da yeni projede BRD) açılmalı (sdlc new-cr / sdlc new-brd)."
@@ -100,6 +102,8 @@ Karşılaşabileceğin engeller:
 > "main branch'ine doğrudan commit/merge yapılamaz. Değişiklikler cr/ veya brd/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur."
 
 > "main'e doğrudan push yapılamaz; birleştirme 'sdlc merge' ile yapılır."
+
+> "Bu projede sunucuya elle bağlanılmaz. Deploy yalnız sdlc deploy akışıyla yapılır; bu akış henüz kurulu değilse kullanıcıya bunu söyle ve deploy etme."
 
 - "Testler başarısız, commit engellendi." veya "... push engellendi." → testleri düzelt, sonra tekrar dene.
   Kullanıcıya hangi davranışın bozulduğunu sade dille özetle; kod bilgisi bekleme.

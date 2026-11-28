@@ -37,7 +37,8 @@ test('_SABLON.md: 11 bölüm başlığı tam metinle var', () => {
 
 test('CLAUDE.md gerekli kuralları içerir', () => {
   const md = read('CLAUDE.md');
-  for (const s of ['@docs/sdlc/lessons.md', 'sdlc:cr-analysis', 'superpowers:writing-plans', 'docs/analysis/INDEX.md', 'ssh', 'Write']) {
+  for (const s of ['@docs/sdlc/lessons.md', 'sdlc:cr-analysis', 'superpowers:writing-plans', 'docs/analysis/INDEX.md', 'ssh', 'Write',
+    'Deploy henüz kurulu değil', 'DOCKER_HOST', 'superpowers:brainstorming` yerine `sdlc:brd-analysis']) {
     assert.ok(md.includes(s), s);
   }
 });

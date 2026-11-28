@@ -72,9 +72,14 @@ test('sdlc: superpowers:writing-plans ve diğer skill yönlendirmeleri geçer', 
 
 test('akış boşlukları: durum yönlendirmesi, push, onay koruması', () => {
   const sdlcMd = skill('sdlc');
-  for (const s of ['`Geliştirmede`', '`Önizlemede`', 'docs/superpowers/plans', 'git push -u origin <branch>', 'Aynı oturumda tekrar sorma']) {
+  for (const s of ['`Geliştirmede`', '`Önizlemede`', 'docs/superpowers/plans', 'git push -u origin <branch>', '`_SABLON.md` hariç']) {
     assert.ok(sdlcMd.includes(s), `sdlc "${s}" içermeli`);
   }
+  // Baseline reddedilirse çıkmaz sokak olmamalı: bir sonraki istekte yeniden önerilir.
+  assert.ok(!sdlcMd.includes('Aynı oturumda tekrar sorma'), 'sdlc baseline sorusunu bastırmamalı');
+  const base = skill('baseline-analysis');
+  assert.ok(!base.includes('Kullanıcı istemezse dur.'), 'baseline-analysis reddedilince yalnızca durmamalı');
+  for (const s of ['bu doküman yazıldıktan sonra', 'bir sonraki istekte']) assert.ok(base.includes(s), `baseline-analysis "${s}" içermeli`);
   const cr = skill('cr-analysis');
   assert.ok(cr.indexOf('sdlc.mjs" status') !== -1 && cr.indexOf('sdlc.mjs" status') < cr.indexOf('sdlc.mjs" approve'), 'cr-analysis approve öncesi status kontrol etmeli');
   assert.ok(cr.includes('git stash'));
@@ -115,7 +120,7 @@ test('skill\'lerde anılan her sdlc.mjs alt komutu ve bayrağı CLI\'de var', ()
 });
 
 test('skill\'lerde alıntılanan hook mesajları hook kaynaklarında birebir var', () => {
-  const hooks = ['hooks/guard-commit.mjs', 'hooks/guard-edit.mjs', 'hooks/session-start.mjs', 'lib/cr.mjs'].map(read).join('\n');
+  const hooks = ['hooks/guard-commit.mjs', 'hooks/guard-edit.mjs', 'hooks/guard-remote.mjs', 'hooks/session-start.mjs', 'lib/cr.mjs'].map(read).join('\n');
   for (const name of SKILLS) {
     for (const m of skill(name).matchAll(/^> "(.+)"$/gm)) {
       const fixed = m[1].split(/<NNN>|<PREFIX>/);
@@ -166,4 +171,13 @@ test('baseline-analysis BRD\'den türet modu; project-init sonraki adımı söyl
   const init = skill('project-init');
   assert.ok(init.includes('brd-analysis') && init.includes('baseline-analysis'));
   assert.doesNotMatch(init, /ilk analiz CR-001/i);
+});
+
+test('deploy reddi her durumda geçerli üst düzey koruma kuralıdır; uzak bağlantı engeli alıntılanır', () => {
+  const md = skill('sdlc');
+  const guard = md.slice(md.indexOf('## Koruma kuralları'));
+  for (const s of ['Deploy henüz kurulu değil', 'her durumda', 'ssh', 'scp', 'rsync', 'DOCKER_HOST', 'docker context', 'git push', 'ftp', 'curl', 'bulut']) {
+    assert.ok(guard.includes(s), `Koruma kuralları "${s}" içermeli`);
+  }
+  assert.ok(guard.includes('> "Bu projede sunucuya elle bağlanılmaz.'), 'guard-remote mesajı alıntılanmalı');
 });
