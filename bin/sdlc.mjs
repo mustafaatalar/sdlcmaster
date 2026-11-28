@@ -3,8 +3,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { initProject } from '../lib/init.mjs';
-import { setStatus, upsertIndexRow } from '../lib/analysis.mjs';
-import { userName } from '../lib/git.mjs';
+import {
+  APPROVED_STATUSES,
+  crNumberFromBranch,
+  findCrDoc,
+  nextCrNumber,
+  readStatus,
+  setStatus,
+  slugify,
+  upsertIndexRow,
+} from '../lib/analysis.mjs';
+import { branchNames, currentBranch, userName } from '../lib/git.mjs';
+import { findProjectRoot, loadConfig } from '../lib/config.mjs';
+import { runCommand } from '../lib/run.mjs';
 
 class CliError extends Error {}
 
@@ -40,6 +51,73 @@ function today() {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function gitRaw(cwd, ...args) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  return { ok: r.status === 0, out: `${r.stdout || ''}`.trim(), err: `${r.stderr || ''}`.trim() };
+}
+
+const STATUSES = ['Taslak', ...APPROVED_STATUSES];
+const NOT_READY = 'Bu proje SDLC\'ye hazır değil. Önce \'sdlc init\' çalıştırın.';
+
+function requireProject(cwd) {
+  const probe = gitRaw(cwd, 'rev-parse', '--show-toplevel');
+  const root = findProjectRoot(probe.ok ? path.resolve(probe.out) : cwd);
+  if (!root) fail(NOT_READY);
+  return root;
+}
+
+function requireCleanTree(root) {
+  if (gitRaw(root, 'status', '--porcelain').out !== '') {
+    fail('Çalışma dizininde kaydedilmemiş değişiklikler var. Önce bunları commit edin veya kaldırın.');
+  }
+}
+
+function hasOrigin(root) {
+  return gitRaw(root, 'remote').out.split(/\r?\n/).includes('origin');
+}
+
+function hasOriginMain(root) {
+  return gitRaw(root, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main').ok;
+}
+
+// Mevcut branch'in CR bilgisi: { branch, number, docPath (mutlak), slug } veya null.
+function currentCr(root) {
+  const branch = currentBranch(root);
+  const number = crNumberFromBranch(branch);
+  if (!number) return { branch, cr: null };
+  const docPath = findCrDoc(root, number);
+  if (!docPath) return { branch, cr: null };
+  const slug = path.basename(docPath, '.md').replace(/^CR-\d{3}-?/, '');
+  return { branch, cr: { number, docPath, slug } };
+}
+
+function requireCr(root, hint) {
+  const { branch, cr } = currentCr(root);
+  if (!cr) fail(`${hint} Şu anki branch: ${branch ?? '(yok)'}. Bir CR branch'ine (cr/NNN-ad) geçin.`);
+  return { branch, ...cr };
+}
+
+const rel = (root, p) => path.relative(root, p).split(path.sep).join('/');
+
+function docTitle(md, slug) {
+  const m = /^# .*? — (.+)$/m.exec(md);
+  return m ? m[1].trim() : slug;
+}
+
+function updateCrDoc(root, cr, status, approval) {
+  const md = fs.readFileSync(cr.docPath, 'utf8');
+  const date = today();
+  fs.writeFileSync(cr.docPath, setStatus(md, status, approval ? { ...approval, date } : undefined));
+  writeIndexRow(root, { nnn: cr.number, title: docTitle(md, cr.slug), status, date });
+  return date;
+}
+
+function writeIndexRow(root, row) {
+  const indexPath = path.join(root, 'docs', 'analysis', 'INDEX.md');
+  const current = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8') : '';
+  fs.writeFileSync(indexPath, upsertIndexRow(current, row));
 }
 
 function strOpt(opts, key) {
@@ -85,8 +163,122 @@ function cmdInit({ opts }, cwd) {
   return { branch, created, skipped };
 }
 
+function cmdNewCr({ opts }, cwd) {
+  const root = requireProject(cwd);
+  const title = strOpt(opts, 'title');
+  if (!title) fail('--title zorunlu. Örnek: sdlc new-cr --title "Siparişe indirim alanı ekle"');
+  const slug = slugify(title);
+  if (!slug) fail('Başlıktan geçerli bir ad üretilemedi. Harf veya rakam içeren bir başlık verin.');
+  requireCleanTree(root);
+
+  const origin = hasOrigin(root);
+  if (origin) gitRaw(root, 'fetch', '--quiet', 'origin');
+  git(root, 'checkout', 'main');
+  if (origin && hasOriginMain(root)) {
+    const m = gitRaw(root, 'merge', '--ff-only', 'origin/main');
+    if (!m.ok) fail(`Yerel main, uzak main ile uyumlu değil (hızlı ileri sarma yapılamadı): ${m.err}`);
+  }
+
+  const number = nextCrNumber(root, branchNames(root));
+  const branch = `cr/${number}-${slug}`;
+  git(root, 'checkout', '-b', branch);
+
+  const docRel = `docs/analysis/cr/CR-${number}-${slug}.md`;
+  const template = fs.readFileSync(path.join(root, 'docs', 'analysis', 'cr', '_SABLON.md'), 'utf8');
+  const md = template.replaceAll('{{NNN}}', () => number).replaceAll('{{BASLIK}}', () => title);
+  fs.writeFileSync(path.join(root, ...docRel.split('/')), md);
+  writeIndexRow(root, { nnn: number, title, status: 'Taslak', date: today() });
+  return { number, branch, docPath: docRel };
+}
+
+function cmdApprove(_args, cwd) {
+  const root = requireProject(cwd);
+  const cr = requireCr(root, 'Onay yalnızca bir CR branch\'inde verilebilir.');
+  const approver = userName(root);
+  if (!approver) fail('git user.name ayarlı değil. Önce: git config user.name "Adınız"');
+  const date = updateCrDoc(root, cr, 'Onaylandı', { approver });
+  return { number: cr.number, status: 'Onaylandı', approver, date };
+}
+
+function cmdSetStatus({ opts }, cwd) {
+  const root = requireProject(cwd);
+  const status = strOpt(opts, 'status');
+  if (!status || !STATUSES.includes(status)) fail(`--status şu değerlerden biri olmalı: ${STATUSES.join(', ')}`);
+  const cr = requireCr(root, 'Durum yalnızca bir CR branch\'inde değiştirilebilir.');
+  updateCrDoc(root, cr, status);
+  return { number: cr.number, status };
+}
+
+function cmdStatus(_args, cwd) {
+  const root = requireProject(cwd);
+  const { branch, cr } = currentCr(root);
+  return {
+    project: loadConfig(root).name,
+    branch,
+    cr: cr && {
+      number: cr.number,
+      docPath: rel(root, cr.docPath),
+      status: readStatus(fs.readFileSync(cr.docPath, 'utf8')),
+    },
+  };
+}
+
+function cmdMerge(_args, cwd) {
+  const root = requireProject(cwd);
+  const { branch, ...cr } = requireCr(root, 'Birleştirme yalnızca bir CR branch\'inden yapılabilir.');
+  const status = readStatus(fs.readFileSync(cr.docPath, 'utf8'));
+  if (!APPROVED_STATUSES.includes(status)) {
+    fail(`CR onaylanmadan birleştirilemez (durum: ${status ?? 'bilinmiyor'}). Önce 'sdlc approve' çalıştırın.`);
+  }
+  requireCleanTree(root);
+  const config = loadConfig(root);
+
+  const origin = hasOrigin(root);
+  git(root, 'checkout', 'main');
+  const back = () => gitRaw(root, 'checkout', branch);
+  if (origin) {
+    gitRaw(root, 'fetch', '--quiet', 'origin');
+    if (hasOriginMain(root)) {
+      const p = gitRaw(root, 'pull', '--ff-only', 'origin', 'main');
+      if (!p.ok) {
+        back();
+        fail(`Uzak main güncellenemedi (git pull başarısız): ${p.err}`);
+      }
+    }
+  }
+
+  const merged = gitRaw(root, 'merge', '--no-ff', '--no-edit', branch);
+  if (!merged.ok) {
+    const files = gitRaw(root, 'diff', '--name-only', '--diff-filter=U').out.split(/\r?\n/).filter(Boolean);
+    gitRaw(root, 'merge', '--abort');
+    back();
+    fail(`Çakışma var: ${files.join(', ') || merged.err}`);
+  }
+
+  const tests = runCommand(config.testCommand, root);
+  if (!tests.ok) {
+    gitRaw(root, 'reset', '--hard', 'ORIG_HEAD');
+    back();
+    const tail = tests.output.split(/\r?\n/).slice(-40).join('\n');
+    fail(`Testler başarısız, birleştirme geri alındı.\n${tail}`);
+  }
+
+  let pushed = false;
+  if (origin) {
+    const push = gitRaw(root, 'push', 'origin', 'main');
+    if (!push.ok) fail(`Birleştirme yerelde tamamlandı ancak uzak depoya gönderilemedi (git push başarısız): ${push.err}`);
+    pushed = true;
+  }
+  return { merged: true, commit: git(root, 'rev-parse', '--short', 'HEAD'), pushed };
+}
+
 export const COMMANDS = {
   init: cmdInit,
+  'new-cr': cmdNewCr,
+  approve: cmdApprove,
+  'set-status': cmdSetStatus,
+  status: cmdStatus,
+  merge: cmdMerge,
 };
 
 export function main(argv, cwd = process.cwd()) {
