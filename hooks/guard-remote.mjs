@@ -3,7 +3,13 @@ import { parseCommandHeads } from '../lib/commands.mjs';
 import { fromGitBashPath, toplevelOf, sdlcRootOf } from '../lib/project.mjs';
 
 const MSG = 'Bu projede sunucuya elle bağlanılmaz. Deploy yalnız sdlc deploy akışıyla yapılır; bu akış henüz kurulu değilse kullanıcıya bunu söyle ve deploy etme.';
-const ALWAYS = new Set(['ssh', 'scp', 'sftp', 'mosh']);
+const ALWAYS = new Set(['ssh', 'scp', 'sftp', 'mosh', 'sshpass', 'autossh'])
+const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh']);
+const REMOTE_WORD = /\b(ssh|scp|sftp|rsync|mosh|sshpass|autossh)\b/;
+
+// -c olmayan ve betik dosyası almayan kabuk, komutları stdin'den (boru/heredoc) okur.
+const readsStdin = (h) => SHELLS.has(h.name) && !h.args.some((a) => /^-[A-Za-z]*c[A-Za-z]*$/.test(a))
+  && !h.args.some((a) => !/^[-<>]/.test(a));;
 
 // Senkron yazım: process.exit() öncesi stderr borusu boşaltılmış olur.
 function block() {
@@ -37,5 +43,6 @@ try {
   if (/\b(ssh|scp|sftp|rsync|mosh)\b/.test(command)) block();
   process.exit(0);
 }
+if (heads.some(readsStdin) && REMOTE_WORD.test(command)) block();
 if (heads.some((h) => ALWAYS.has(h.name) || (h.name === 'rsync' && rsyncRemote(h.args)))) block();
 process.exit(0);

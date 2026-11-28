@@ -227,3 +227,9 @@ test('parseCommandHeads: ssh, bash -c, tırnak, yol', () => {
   assert.ok(heads('echo $(ssh h)').includes('ssh'));
   assert.ok(heads('x && (ssh h)').includes('ssh'));
 });
+
+test('parseCommandHeads: sahte baş komut üretmez, doas/coproc', () => {
+  assert.deepEqual(heads('x=$(ssh h)'), ['ssh']);
+  assert.ok(heads('doas ssh h').includes('ssh'));
+  assert.ok(heads('coproc ssh h').includes('ssh'));
+});

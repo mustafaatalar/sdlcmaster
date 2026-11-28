@@ -35,3 +35,12 @@ test('SDLC dışı, başka araç, zararsız komutlar geçer', () => {
 test('geçersiz stdin geçer', () => {
   assert.equal(runHook(HOOK, 'x').code, 0);
 });
+
+test('sshpass, autossh, sarmalayıcılar ve boru/heredoc ile kabuk engellenir', () => {
+  const d = makeTempRepo();
+  for (const c of ['sshpass -p X ssh u@h ls', 'sshpass -p X rsync a b', 'autossh h', 'rsync -avze ssh a b', 'command ssh h',
+    'xargs ssh', 'timeout 5 ssh h', 'doas ssh h', 'echo "ssh h" | bash', 'bash <<EOF\nssh h\nEOF', 'x=$(ssh h)']) {
+    assert.equal(run(d, c).code, 2, c);
+  }
+  for (const c of ['echo hi | bash', 'bash script.sh', 'bash -c "echo ssh"']) assert.equal(run(d, c).code, 0, c);
+});
