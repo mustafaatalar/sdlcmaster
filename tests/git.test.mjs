@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { makeTempRepo, git } from './helpers.mjs';
 import {
-  gitRun, currentBranch, stagedFiles, trackedModifiedFiles, unpushedFiles, branchNames, userName, isDocsPath,
+  gitRun, currentBranch, stagedFiles, trackedModifiedFiles, untrackedFiles, unpushedFiles, branchNames, userName, isDocsPath,
 } from '../lib/git.mjs';
 
 function write(root, rel, content = 'x') {
@@ -122,4 +122,15 @@ test('gitRun: ok/out/err döner, Türkçe yollar düz UTF-8', () => {
   const bad = gitRun(dir, ['checkout', 'yok-boyle-dal']);
   assert.equal(bad.ok, false);
   assert.ok(bad.err.length > 0);
+});
+
+test('untrackedFiles izlenmeyen ama ignore edilmeyen dosyaları listeler', () => {
+  const root = makeTempRepo();
+  write(root, 'yeni/kod.js', 'x');
+  write(root, '.gitignore', 'ignored.txt\n');
+  write(root, 'ignored.txt', 'x');
+  const files = untrackedFiles(root);
+  assert.ok(files.includes('yeni/kod.js'));
+  assert.ok(!files.includes('ignored.txt'));
+  assert.deepEqual(untrackedFiles(os.tmpdir()), []);
 });
