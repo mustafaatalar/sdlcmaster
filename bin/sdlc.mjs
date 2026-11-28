@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { initProject } from '../lib/init.mjs';
 import {
   APPROVED_STATUSES,
@@ -127,9 +126,17 @@ function cmdInit({ opts }, cwd) {
   if (!testCommand) fail('--test-command zorunlu. Projenin testlerini çalıştıran komutu verin, örnek: --test-command "npm test"');
   const domain = strOpt(opts, 'domain');
 
-  const probe = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' });
-  if (probe.status !== 0) fail('Bu dizin bir git deposu değil.');
-  const root = path.resolve(probe.stdout.trim());
+  const probe = gitRun(cwd, ['rev-parse', '--show-toplevel']);
+  if (!probe.ok || probe.out === '') fail('Bu dizin bir git deposu değil.');
+  const root = path.resolve(probe.out);
+  const head = gitRun(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']).out;
+  if (head !== 'main') {
+    if (!gitRun(root, ['rev-parse', '--verify', '--quiet', 'refs/heads/main']).ok) {
+      fail(`Bu araç ana branch olarak 'main' bekler. 'git branch -m ${head || 'master'} main' ile yeniden adlandırılabilir.`);
+    }
+    fail(`Kurulum main branch'inde başlatılmalı (şu an: ${head || 'ayrık HEAD'}). Önce 'git checkout main' çalıştırın.`);
+  }
+  if (!gitRun(root, ['rev-parse', '--verify', '--quiet', 'HEAD']).ok) fail('Depoda henüz commit yok. Önce ilk commit\'i yapın.');
 
   if (fs.existsSync(path.join(root, '.sdlc', 'config.json'))) fail('Proje zaten SDLC\'ye hazır.');
   if (git(root, 'status', '--porcelain') !== '') {

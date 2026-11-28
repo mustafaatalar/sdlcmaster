@@ -29,7 +29,13 @@ description: "Bir projeyi ekip SDLC sürecine hazırlar: gerekirse sürüm takib
    `git remote add origin <adres>` ve `git push -u origin main`. Yoksa ekip arkadaşlarının bu çalışmayı
    göremeyeceğini açıkça uyar ve devam et.
 4. Ana sürümde (main) ve kaydedilmemiş değişiklik olmadan başla. Kaydedilmemiş değişiklik varsa kullanıcıya
-   sor ve önce kaydet.
+   sor ve önce kaydet. Kurulum yalnız `main` branch'inde çalışır:
+   - Ana branch'in adı `master` (veya başka bir ad) ise kullanıcıya "Ana sürümün adını süreçteki standart
+     ada (main) çevireyim mi?" diye sor. Onay verirse `git branch -m master main`; origin varsa
+     `git push -u origin main`. Uzak depodaki varsayılan branch'i main yapmayı ekip deposunun yöneticisinin
+     (GitHub, GitLab, Azure DevOps ayarlarından) yapması gerektiğini, eski `master`'ın orada kalabileceğini
+     sade dille söyle. Onay vermezse dur; bu süreç ana sürüm adı olarak main bekler.
+   - Başka bir branch'teysen önce `git checkout main` ile ana sürüme geç.
 5. Proje adını ve alan adını (domain) sor. Alan adı henüz yoksa boş bırakılabilir.
 6. Kurulumdan ÖNCE gerçek test komutunu belirle:
    - `package.json` içinde `scripts.test` gerçek bir test çalıştırıyorsa → `npm test` (npm'in varsayılan

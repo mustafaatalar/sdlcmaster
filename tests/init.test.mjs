@@ -98,3 +98,21 @@ test('initProject: .gitattributes oluşturur; varsa eksik satırları ekler, üz
   assert.deepEqual(again.updated, []);
   assert.ok(again.skipped.includes('.gitattributes'));
 });
+
+test('CLI init: master veya main dışı branch\'te reddeder, hiçbir şey oluşturmaz', () => {
+  const m = makeTempRepo({ sdlc: false });
+  git(m, 'branch', '-m', 'main', 'master');
+  let r = sdlc(m, 'init', '--name', 'x', '--test-command', 'npm test');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Bu araç ana branch olarak 'main' bekler\. 'git branch -m master main' ile yeniden adlandırılabilir\./);
+  assert.equal(fs.existsSync(path.join(m, '.sdlc')), false);
+  assert.equal(git(m, 'branch', '--show-current').trim(), 'master');
+
+  const f = makeTempRepo({ sdlc: false, branch: 'ozellik/x' });
+  r = sdlc(f, 'init', '--name', 'x', '--test-command', 'npm test');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /main/);
+  assert.equal(git(f, 'branch', '--list', 'cr/000-sdlc-kurulum').trim(), '');
+  git(f, 'checkout', '-q', 'main');
+  assert.equal(sdlc(f, 'init', '--name', 'x', '--test-command', 'npm test').status, 0);
+});
