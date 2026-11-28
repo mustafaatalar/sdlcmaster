@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { initProject } from '../lib/init.mjs';
 import {
   APPROVED_STATUSES,
+  checkAcCoverage,
   crNumberFromBranch,
   findCrDoc,
   nextCrNumber,
@@ -291,6 +292,14 @@ function cmdLesson({ opts }, cwd) {
   return { path: LESSONS_REL, date, who };
 }
 
+function cmdAcCheck(_args, cwd) {
+  const root = requireProject(cwd);
+  const cr = requireCr(root, 'Kabul kriterleri yalnızca bir CR branch\'inde kontrol edilebilir.');
+  const { required, missing } = checkAcCoverage(root, cr.docPath, loadConfig(root).testPaths);
+  if (missing.length) fail(`Testi olmayan kabul kriterleri: ${missing.join(', ')}`);
+  return { required, missing };
+}
+
 export const COMMANDS = {
   init: cmdInit,
   'new-cr': cmdNewCr,
@@ -299,6 +308,7 @@ export const COMMANDS = {
   status: cmdStatus,
   merge: cmdMerge,
   lesson: cmdLesson,
+  'ac-check': cmdAcCheck,
 };
 
 export function main(argv, cwd = process.cwd()) {
