@@ -1,0 +1,353 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { makeTempRepo, git } from './helpers.mjs';
+import { initProject } from '../lib/init.mjs';
+
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'sdlc.mjs');
+const sdlc = (cwd, ...args) => spawnSync('node', [BIN, ...args], { cwd, encoding: 'utf8' });
+const json = (r) => {
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+};
+
+function project() {
+  const dir = makeTempRepo();
+  initProject(dir, { name: 'deneme', testCommand: 'node -e ""' });
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-m', 'şablonlar');
+  return dir;
+}
+
+function withOrigin(dir) {
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-bare-'));
+  git(bare, 'init', '--bare', '-b', 'main');
+  git(dir, 'remote', 'add', 'origin', bare);
+  git(dir, 'push', '-u', 'origin', 'main');
+  return bare;
+}
+
+const read = (dir, rel) => fs.readFileSync(path.join(dir, rel), 'utf8');
+
+test('new-cr: ardışık numara, doküman ve INDEX satırı', () => {
+  const dir = project();
+  const a = json(sdlc(dir, 'new-cr', '--title', 'Sipariş İndirimi'));
+  assert.deepEqual(a, { number: '001', branch: 'cr/001-siparis-indirimi', docPath: 'docs/analysis/cr/CR-001-siparis-indirimi.md' });
+  assert.equal(git(dir, 'branch', '--show-current').trim(), a.branch);
+  const doc = read(dir, a.docPath);
+  assert.match(doc, /^# CR-001 — Sipariş İndirimi$/m);
+  assert.match(doc, /^Durum: Taslak$/m);
+  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| CR-001 \| Sipariş İndirimi \| Taslak \| \d{4}-\d{2}-\d{2} \|/);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-m', 'cr 1');
+  git(dir, 'checkout', 'main');
+  const b = json(sdlc(dir, 'new-cr', '--title', 'İkinci'));
+  assert.equal(b.number, '002');
+});
+
+test('new-cr: kirli dizinde, başlıksız ve boş sluglı başlıkta hata', () => {
+  const dir = project();
+  assert.equal(sdlc(dir, 'new-cr').status, 1);
+  assert.equal(sdlc(dir, 'new-cr', '--title', '???').status, 1);
+  fs.writeFileSync(path.join(dir, 'kirli.txt'), 'x');
+  const r = sdlc(dir, 'new-cr', '--title', 'Abc');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /kaydedilmemiş/);
+});
+
+test('new-cr: SDLC olmayan projede hata', () => {
+  const dir = makeTempRepo({ sdlc: false });
+  const r = sdlc(dir, 'new-cr', '--title', 'Abc');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /sdlc init/);
+});
+
+test('new-cr: uzak yalnız cr/004-z varken 005 verir', () => {
+  const dir = project();
+  const bare = withOrigin(dir);
+  git(dir, 'checkout', '-b', 'cr/004-z');
+  git(dir, 'push', 'origin', 'cr/004-z');
+  git(dir, 'checkout', 'main');
+  git(dir, 'branch', '-D', 'cr/004-z');
+  assert.equal(json(sdlc(dir, 'new-cr', '--title', 'Yeni')).number, '005');
+  assert.ok(bare);
+});
+
+test('new-cr: fetch ile gelen uzak cr/006-y varken 007 verir', () => {
+  const dir = project();
+  const bare = withOrigin(dir);
+  git(dir, 'checkout', '-b', 'cr/004-z');
+  git(dir, 'push', 'origin', 'cr/004-z');
+  git(dir, 'checkout', 'main');
+  git(dir, 'branch', '-D', 'cr/004-z');
+  // başka bir kopya uzak depoya yeni dal ekler; yerel kopya fetch ile görmeli
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-other-'));
+  git(other, 'clone', bare, 'k');
+  const k = path.join(other, 'k');
+  git(k, 'config', 'user.name', 'X');
+  git(k, 'config', 'user.email', 'x@example.com');
+  git(k, 'checkout', '-b', 'cr/006-y');
+  git(k, 'push', 'origin', 'cr/006-y');
+  const r = json(sdlc(dir, 'new-cr', '--title', 'Yeni'));
+  assert.equal(r.number, '007');
+});
+
+test('approve: doküman ve INDEX güncellenir; main ve geçersiz durumda hata', () => {
+  const dir = project();
+  assert.equal(sdlc(dir, 'approve').status, 1);
+  json(sdlc(dir, 'new-cr', '--title', 'Onay Deneme'));
+  const r = json(sdlc(dir, 'approve'));
+  assert.equal(r.number, '001');
+  assert.equal(r.status, 'Onaylandı');
+  assert.equal(r.approver, 'Test Kullanici');
+  const doc = read(dir, 'docs/analysis/cr/CR-001-onay-deneme.md');
+  assert.match(doc, /^Durum: Onaylandı$/m);
+  assert.match(doc, /^Onaylayan: Test Kullanici$/m);
+  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| CR-001 \| Onay Deneme \| Onaylandı \|/);
+
+  assert.equal(sdlc(dir, 'set-status', '--status', 'Bozuk').status, 1);
+  assert.deepEqual(json(sdlc(dir, 'set-status', '--status', 'Geliştirmede')), { number: '001', status: 'Geliştirmede' });
+  assert.match(read(dir, 'docs/analysis/cr/CR-001-onay-deneme.md'), /^Onaylayan: Test Kullanici$/m);
+  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| CR-001 \| Onay Deneme \| Geliştirmede \|/);
+});
+
+test('approve: Taslak olmayan CR yeniden onaylanamaz, doküman değişmez', () => {
+  const dir = project();
+  json(sdlc(dir, 'new-cr', '--title', 'Tekrar Onay'));
+  json(sdlc(dir, 'approve'));
+  const docRel = 'docs/analysis/cr/CR-001-tekrar-onay.md';
+  const again = sdlc(dir, 'approve');
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /CR-001 zaten onaylı \(durum: Onaylandı\)\./);
+
+  json(sdlc(dir, 'set-status', '--status', 'Geliştirmede'));
+  const before = read(dir, docRel);
+  const r = sdlc(dir, 'approve');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /CR-001 zaten onaylı \(durum: Geliştirmede\)\./);
+  assert.equal(read(dir, docRel), before);
+});
+
+test('status: CR branch ve main', () => {
+  const dir = project();
+  assert.deepEqual(json(sdlc(dir, 'status')), { project: 'deneme', branch: 'main', cr: null });
+  json(sdlc(dir, 'new-cr', '--title', 'Durum'));
+  assert.deepEqual(json(sdlc(dir, 'status')), {
+    project: 'deneme',
+    branch: 'cr/001-durum',
+    cr: { number: '001', docPath: 'docs/analysis/cr/CR-001-durum.md', status: 'Taslak' },
+  });
+});
+
+function crReady(dir, title = 'Birlestir') {
+  const r = json(sdlc(dir, 'new-cr', '--title', title));
+  json(sdlc(dir, 'approve'));
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-m', 'cr');
+  return r;
+}
+
+test('merge: Taslak CR reddedilir', () => {
+  const dir = project();
+  json(sdlc(dir, 'new-cr', '--title', 'Taslak'));
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-m', 'cr');
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /onaylanmadan/);
+});
+
+test('merge: onaylı CR, başarılı test -> main merge commit', () => {
+  const dir = project();
+  const { branch } = crReady(dir);
+  const r = json(sdlc(dir, 'merge'));
+  assert.equal(r.merged, true);
+  assert.equal(r.pushed, false);
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'main');
+  assert.equal(git(dir, 'rev-parse', '--short', 'HEAD').trim(), r.commit);
+  assert.equal(git(dir, 'rev-list', '--parents', '-n1', 'HEAD').trim().split(' ').length, 3);
+  assert.ok(git(dir, 'branch', '--merged', 'main').includes(branch));
+});
+
+test('merge: uzak varsa main push edilir', () => {
+  const dir = project();
+  const bare = withOrigin(dir);
+  crReady(dir);
+  const r = json(sdlc(dir, 'merge'));
+  assert.equal(r.pushed, true);
+  assert.equal(git(bare, 'rev-parse', '--short', 'main').trim(), r.commit);
+});
+
+test('merge: test başarısızsa geri alınır ve branch\'e dönülür', () => {
+  const dir = project();
+  const cfgPath = path.join(dir, '.sdlc', 'config.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  cfg.testCommand = 'node -e "console.log(\'KIRIK\'); process.exit(1)"';
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg));
+  git(dir, 'commit', '-am', 'kırık test');
+  const { branch } = crReady(dir);
+  const before = git(dir, 'rev-parse', 'main').trim();
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Testler başarısız, birleştirme geri alındı\./);
+  assert.match(r.stderr, /KIRIK/);
+  assert.equal(git(dir, 'rev-parse', 'main').trim(), before);
+  assert.equal(git(dir, 'branch', '--show-current').trim(), branch);
+});
+
+test('merge: çakışmada abort, branch\'e dönüş, dosyalar listelenir', () => {
+  const dir = project();
+  json(sdlc(dir, 'new-cr', '--title', 'Cakisma'));
+  json(sdlc(dir, 'approve'));
+  fs.writeFileSync(path.join(dir, 'README.md'), 'dal\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-m', 'dal');
+  git(dir, 'checkout', 'main');
+  fs.writeFileSync(path.join(dir, 'README.md'), 'main\n');
+  git(dir, 'commit', '-am', 'main');
+  git(dir, 'checkout', 'cr/001-cakisma');
+  const before = git(dir, 'rev-parse', 'main').trim();
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Çakışma var: README\.md/);
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/001-cakisma');
+  assert.equal(git(dir, 'rev-parse', 'main').trim(), before);
+  assert.equal(git(dir, 'status', '--porcelain').trim(), '');
+});
+
+test('merge: push başarısızsa exit 1 ve yerelde tamamlandı mesajı', () => {
+  const dir = project();
+  const bare = withOrigin(dir);
+  crReady(dir);
+  const hook = path.join(bare, 'hooks', 'pre-receive');
+  fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /yerelde tamamlandı/);
+});
+
+test('merge: testCommand ORIG_HEAD\'i oynatsa da geri alma main\'i eski haline getirir', () => {
+  const dir = project();
+  const cfgPath = path.join(dir, '.sdlc', 'config.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  cfg.testCommand = 'git update-ref ORIG_HEAD HEAD && exit 1';
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg));
+  git(dir, 'commit', '-am', 'kırık test');
+  const { branch } = crReady(dir);
+  const before = git(dir, 'rev-parse', 'main').trim();
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /birleştirme geri alındı/);
+  assert.equal(git(dir, 'rev-parse', 'main').trim(), before);
+  assert.equal(git(dir, 'branch', '--show-current').trim(), branch);
+});
+
+test('merge: Türkçe dosya adlı çakışma düz UTF-8 listelenir', () => {
+  const dir = project();
+  json(sdlc(dir, 'new-cr', '--title', 'Turkce'));
+  json(sdlc(dir, 'approve'));
+  fs.writeFileSync(path.join(dir, 'çakışma.txt'), 'dal\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-m', 'dal');
+  git(dir, 'checkout', 'main');
+  fs.writeFileSync(path.join(dir, 'çakışma.txt'), 'main\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-m', 'main');
+  git(dir, 'checkout', 'cr/001-turkce');
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Çakışma var: çakışma\.txt/);
+});
+
+test('set-status: Taslak CR onaysız onaylanamaz; Taslak/Onaylandı hedefi reddedilir', () => {
+  const dir = project();
+  json(sdlc(dir, 'new-cr', '--title', 'Atlatma'));
+  const docRel = 'docs/analysis/cr/CR-001-atlatma.md';
+  const before = read(dir, docRel);
+  for (const s of ['Onaylandı', 'Geliştirmede', 'Önizlemede', 'Canlıda (dev)']) {
+    const r = sdlc(dir, 'set-status', '--status', s);
+    assert.equal(r.status, 1, s);
+    assert.match(r.stderr, /Onay yalnız 'approve' ile verilir\./);
+  }
+  assert.equal(read(dir, docRel), before);
+  json(sdlc(dir, 'approve'));
+  const again = sdlc(dir, 'set-status', '--status', 'Onaylandı');
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /Onay yalnız 'approve' ile verilir\./);
+  assert.equal(sdlc(dir, 'set-status', '--status', 'Taslak').status, 1);
+  assert.match(read(dir, docRel), /^Durum: Onaylandı$/m);
+});
+
+test('merge: aynı main\'den açılan iki CR sırayla birleşir, INDEX iki satırı da içerir', () => {
+  const dir = project();
+  const a = crReady(dir, 'Birinci');
+  git(dir, 'checkout', 'main');
+  const b = crReady(dir, 'Ikinci');
+  json(sdlc(dir, 'lesson', '--context', 'b bağlamı', '--rule', 'b kuralı'));
+  git(dir, 'commit', '-qam', 'ders b');
+  json(sdlc(dir, 'merge'));
+  git(dir, 'checkout', a.branch);
+  json(sdlc(dir, 'lesson', '--context', 'a bağlamı', '--rule', 'a kuralı'));
+  git(dir, 'commit', '-qam', 'ders a');
+  const r = json(sdlc(dir, 'merge'));
+  assert.equal(r.merged, true);
+  const index = read(dir, 'docs/analysis/INDEX.md');
+  assert.match(index, /\| CR-001 \| Birinci \| Onaylandı \|/);
+  assert.match(index, /\| CR-002 \| Ikinci \| Onaylandı \|/);
+  const lessons = read(dir, 'docs/sdlc/lessons.md');
+  assert.ok(lessons.includes('a kuralı') && lessons.includes('b kuralı'));
+  assert.ok(b);
+});
+
+function setMainTest(dir, cmd) {
+  const cfgPath = path.join(dir, '.sdlc', 'config.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  cfg.testCommand = cmd;
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg));
+}
+
+test('merge: birleştirme sonrası testler main\'in testCommand\'ı ile çalışır', () => {
+  const dir = project();
+  setMainTest(dir, 'node -e "console.log(\'MAIN_TESTI\'); process.exit(1)"');
+  git(dir, 'commit', '-qam', 'main testi kırık');
+  json(sdlc(dir, 'new-cr', '--title', 'Testi Zayiflat'));
+  json(sdlc(dir, 'approve'));
+  setMainTest(dir, 'node -e ""');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'testi değiştir');
+  const before = git(dir, 'rev-parse', 'main').trim();
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /MAIN_TESTI/);
+  assert.equal(git(dir, 'rev-parse', 'main').trim(), before);
+});
+
+test('merge: CR testCommand\'ı değiştirdiyse testCommandChanged bildirilir', () => {
+  const dir = project();
+  const plain = crReady(dir, 'Degismez');
+  assert.equal(json(sdlc(dir, 'merge')).testCommandChanged, false);
+  assert.ok(plain);
+  json(sdlc(dir, 'new-cr', '--title', 'Degisir'));
+  json(sdlc(dir, 'approve'));
+  setMainTest(dir, 'node -e "process.exit(0)"');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'yeni test komutu');
+  const r = json(sdlc(dir, 'merge'));
+  assert.equal(r.merged, true);
+  assert.equal(r.testCommandChanged, true);
+});
+
+test('CLI kökü: SDLC projesi içindeki ayrı git deposunda SDLC hazır değil', () => {
+  const dir = project();
+  const nested = path.join(dir, 'vendor', 'lib');
+  fs.mkdirSync(nested, { recursive: true });
+  git(nested, 'init', '-q', '-b', 'main');
+  const r = sdlc(nested, 'status');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /sdlc init/);
+  assert.equal(json(sdlc(path.join(dir, 'docs'), 'status')).project, 'deneme');
+});
