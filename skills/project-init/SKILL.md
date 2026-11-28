@@ -1,0 +1,61 @@
+---
+name: project-init
+description: "Bir projeyi ekip SDLC sürecine hazırlar: gerekirse sürüm takibini başlatır, gerçek test komutunu bulur, SDLC dosyalarını (ayarlar, analiz klasörleri, ders dosyası, CLAUDE.md) ekler ve kullanıcı onayıyla ana sürüme alır. Tetikleyiciler: projeyi SDLC'ye hazırla, süreci kur, sdlc kurulumu, yeni proje, bu projeyi sürece al, set up sdlc, initialize project."
+---
+
+# Projeyi SDLC'ye hazırlama
+
+## İletişim kuralı
+
+- Kullanıcıyla tüm iletişim sade Türkçe. git, branch, commit, push, merge, CLI gibi terimleri kullanma
+  (kullanıcı teknik biriyse kullanabilirsin). Teknik adımları kendin yap; kullanıcıdan yalnızca karar iste.
+
+## SDLC aracı
+
+- Oturum bağlamında `SDLC aracı: node "<yol>/bin/sdlc.mjs"` satırı varsa birebir onu kullan; aşağıda
+  `node "<eklenti>/bin/sdlc.mjs"` diye yazılmıştır. Hazır olmayan projelerde bu satır basılmaz; o zaman bu
+  skill yüklenirken gösterilen skill klasörünün iki üst klasöründeki `bin/sdlc.mjs` dosyasını kullan.
+  O dosya da yoksa kullanıcıya "sdlc eklentisi kurulu görünmüyor" de ve dur.
+- Başarıda çıktı JSON; hatada çıkış kodu 1 ve Türkçe mesaj. Mesajın anlamını sade Türkçe aktar.
+
+## Adımlar
+
+1. Sürüm takibi: `git rev-parse --show-toplevel` başarısızsa klasör sürüm takibinde değildir. Kullanıcıya
+   "Bu klasörü sürüm takibine alayım mı?" diye sor. Evet derse: derleme çıktıları, `node_modules`, gizli
+   ayar dosyaları (`.env` vb.) için `.gitignore` yoksa oluştur; sonra `git init -b main`, `git add -A`,
+   `git commit -m "chore: ilk commit"`. Hayır derse dur.
+2. `git config user.name` boşsa kullanıcının adını sor ve ayarla (onaylarda bu ad kullanılır).
+3. Uzak depo: `git remote` çıktısında origin yoksa ekibin ortak depo adresini sor. Verirse
+   `git remote add origin <adres>` ve `git push -u origin main`. Yoksa ekip arkadaşlarının bu çalışmayı
+   göremeyeceğini açıkça uyar ve devam et.
+4. Ana sürümde (main) ve kaydedilmemiş değişiklik olmadan başla. Kaydedilmemiş değişiklik varsa kullanıcıya
+   sor ve önce kaydet.
+5. Proje adını ve alan adını (domain) sor. Alan adı henüz yoksa boş bırakılabilir.
+6. Kurulumdan ÖNCE gerçek test komutunu belirle:
+   - `package.json` içinde `scripts.test` gerçek bir test çalıştırıyorsa → `npm test` (npm'in varsayılan
+     "no test specified" satırı test sayılmaz).
+   - `*.sln` / `*.csproj` ve bir test projesi (xunit, nunit, mstest, `Microsoft.NET.Test.Sdk`) → `dotnet test`.
+   - `pytest.ini`, `pyproject.toml` içinde pytest veya `test_*.py` dosyaları → `python -m pytest`.
+   - `go.mod` → `go test ./...`; `pom.xml` → `mvn test`; Gradle → `./gradlew test`; `Cargo.toml` → `cargo test`.
+   Komutu bir kez çalıştırıp geçtiğini gör. Testlerin bulunduğu klasörleri de not et.
+   Projede hiç test yoksa kullanıcıya açıkça söyle: bu süreçte testler zorunludur; ilk iş test altyapısını
+   kurmak olacak, o zamana kadar kod kayıtları ve ana sürüme alma engellenir. Kullanılacak komutu
+   (ör. `npm test`) yine de belirle.
+7. Kurulumu çalıştır:
+   `node "<eklenti>/bin/sdlc.mjs" init --name "<ad>" --test-command "<komut>" --domain "<alan adı>"`
+   (alan adı yoksa `--domain` bayrağını hiç verme). Çıktıda `branch` (`cr/000-sdlc-kurulum`), `created` ve
+   `skipped` listeleri gelir; kurulum kendi değişiklik talebinde (CR-000, onaylı) kaydedilir.
+8. Gerekirse düzelt ve kaydet (kurulum branch'inde, onaylı CR olduğu için düzenleme serbesttir):
+   - Testler `tests` klasöründe değilse `.sdlc/config.json` içindeki `testPaths` değerini gerçek klasörlere ayarla.
+   - `skipped` içinde `CLAUDE.md` varsa mevcut dosyaya şablondaki çalışma kurallarını ve `@docs/sdlc/lessons.md`
+     satırını ekle.
+   - Hiç test yoksa kullanıcı onayıyla en küçük test altyapısını ve geçen tek bir örnek testi ekle; aksi
+     halde ana sürüme alma testlerde takılır.
+   Bu değişiklikleri commit et (testler otomatik çalışır), origin varsa push et.
+9. Oluşanları sade dille anlat: `.sdlc/config.json` (proje ayarları ve test komutu), `CLAUDE.md` (her
+   oturumda Claude'a verilen kurallar), `docs/analysis/` (değişiklik talepleri dizini, sistemin bugünkü
+   halini anlatan dokümanlar, analiz şablonu), `docs/sdlc/lessons.md` (projeye özel dersler). `skipped`
+   içindeki dosyalara dokunulmadığını söyle.
+10. "Bu kurulumu ana sürüme alayım mı?" diye sor. Kullanıcı onaylarsa
+    `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır ve sonucu söyle. Ardından mevcut sistemin dokümanı için
+    `baseline-analysis` öner (yeni ve boş bir projede bu adım atlanır; ilk analiz CR-001 olur).
