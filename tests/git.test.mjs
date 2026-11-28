@@ -133,4 +133,9 @@ test('untrackedFiles izlenmeyen ama ignore edilmeyen dosyaları listeler', () =>
   assert.ok(files.includes('yeni/kod.js'));
   assert.ok(!files.includes('ignored.txt'));
   assert.deepEqual(untrackedFiles(os.tmpdir()), []);
+  // alt dizinden çağrıldığında da repo genelindeki dosyalar görünür
+  write(root, 'docs/x.md', 'x');
+  const sub = untrackedFiles(path.join(root, 'docs'));
+  assert.ok(sub.includes('yeni/kod.js'));
+  assert.ok(sub.includes('docs/x.md'));
 });

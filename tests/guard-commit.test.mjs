@@ -149,3 +149,53 @@ test('farklı cwd ile çalıştırılabilir', () => {
   const p = spawnSync('node', [HOOK], { cwd: root, input: JSON.stringify({ cwd: root, tool_name: 'Bash', tool_input: { command: 'git commit -m x' } }), encoding: 'utf8' });
   assert.equal(p.status, 0);
 });
+
+test('iç içe SDLC dışı repo -> 0', () => {
+  const root = makeTempRepo({ branch: 'cr/001-a' });
+  setTest(root, FAIL);
+  const nested = path.join(root, 'vendor', 'lib');
+  fs.mkdirSync(nested, { recursive: true });
+  git(nested, 'init', '-b', 'main');
+  write(nested, 'a.js');
+  assert.equal(bash(nested, 'git add -A && git commit -m x').code, 0);
+});
+
+test('SDLC dışı cwd: cd <kök> && commit ve git -C <kök> commit -> 2', () => {
+  const root = makeTempRepo({ branch: 'cr/001-a' });
+  setTest(root, FAIL);
+  write(root, 'src/a.js');
+  const other = makeTempRepo({ sdlc: false });
+  assert.equal(bash(other, `cd ${root} && git add -A && git commit -m x`).code, 2);
+  assert.equal(bash(other, `git -C ${root} commit -m x`).code, 2);
+  assert.equal(bash(other, `(cd ${root}; git commit -m x)`).code, 2);
+});
+
+test('SDLC cwd ama komut başka repoya gidiyor -> 0', () => {
+  const root = makeTempRepo({ branch: 'cr/001-a' });
+  setTest(root, FAIL);
+  write(root, 'src/a.js');
+  const other = makeTempRepo({ sdlc: false });
+  write(other, 'a.js');
+  assert.equal(bash(root, `cd ${other} && git add -A && git commit -m x`).code, 0);
+  assert.equal(bash(root, `git -C ${other} commit -m x`).code, 0);
+});
+
+test('alt dizin cwd: izlenmeyen kod yine yakalanır; izlenmeyen docs -> 0', () => {
+  const root = makeTempRepo({ branch: 'cr/001-a' });
+  setTest(root, FAIL);
+  write(root, 'docs/x.md');
+  write(root, 'src/a.js');
+  assert.equal(bash(path.join(root, 'docs'), 'git add -A && git commit -m x').code, 2);
+  fs.rmSync(path.join(root, 'src'), { recursive: true });
+  assert.equal(bash(path.join(root, 'docs'), 'git add -A && git commit -m x').code, 0);
+});
+
+test('bash -c, cherry-pick ve main kuralı', () => {
+  const root = makeTempRepo({ branch: 'cr/001-a' });
+  setTest(root, FAIL);
+  write(root, 'src/a.js');
+  assert.equal(bash(root, 'bash -c "git commit -am x"').code, 2);
+  const m = makeTempRepo();
+  assert.equal(bash(m, 'git cherry-pick abc').code, 2);
+  assert.equal(bash(m, 'git merge --abort').code, 0);
+});
