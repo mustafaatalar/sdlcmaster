@@ -35,10 +35,10 @@ function buildContext() {
   ].join('\n') + '\n';
 }
 
+// Senkron yazım ve doğal çıkış: çıktı borusu kesilmeden tamamen yazılır.
 try {
   const out = buildContext();
-  if (out !== '') process.stdout.write(out);
+  if (out !== '') fs.writeSync(1, out);
 } catch {
   // hata durumunda sessiz kal
 }
-process.exit(0);

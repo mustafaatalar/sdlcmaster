@@ -9,8 +9,9 @@ import {
   currentBranch, gitRun, stagedFiles, trackedModifiedFiles, untrackedFiles, unpushedFiles, isDocsPath,
 } from '../lib/git.mjs';
 
+// Senkron yazım: process.exit() öncesi stderr borusu boşaltılmış olur.
 function block(msg) {
-  process.stderr.write(`${msg}\n`);
+  fs.writeSync(2, `${msg}\n`);
   process.exit(2);
 }
 

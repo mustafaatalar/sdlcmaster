@@ -12,7 +12,8 @@ import {
   upsertIndexRow,
 } from '../lib/analysis.mjs';
 import { branchNames, gitRun, userName } from '../lib/git.mjs';
-import { findProjectRoot, loadConfig } from '../lib/config.mjs';
+import { loadConfig } from '../lib/config.mjs';
+import { sdlcRootOf, toplevelOf } from '../lib/project.mjs';
 import { runCommand } from '../lib/run.mjs';
 import { appendLesson } from '../lib/lessons.mjs';
 import { crState } from '../lib/cr.mjs';
@@ -59,11 +60,11 @@ const SETTABLE_STATUSES = APPROVED_STATUSES.filter((s) => s !== 'Onaylandı');
 const APPROVE_ONLY = "Onay yalnız 'approve' ile verilir.";
 const NOT_READY = 'Bu proje SDLC\'ye hazır değil. Önce \'sdlc init\' çalıştırın.';
 
+// Hook'larla aynı kural: proje kökü, .sdlc/config.json içeren git toplevel'idir.
 function requireProject(cwd) {
-  const probe = gitRun(cwd, ['rev-parse', '--show-toplevel']);
-  const root = findProjectRoot(probe.ok ? path.resolve(probe.out) : cwd);
-  if (!root) fail(NOT_READY);
-  return root;
+  const root = sdlcRootOf(toplevelOf(cwd));
+  if (root === null) fail(NOT_READY);
+  return path.resolve(root);
 }
 
 function requireCleanTree(root) {
@@ -252,6 +253,24 @@ function cmdMerge(_args, cwd) {
     }
   }
 
+  // Testler main'in test komutuyla çalışır: CR kendi test komutunu değiştirerek kapıyı zayıflatamaz.
+  // main'de ayar dosyası yoksa (kurulum CR'ı) CR'ınki kullanılır.
+  let testCommand = config.testCommand;
+  let testCommandChanged = false;
+  const shown = gitRun(root, ['show', 'main:.sdlc/config.json']);
+  if (shown.ok) {
+    let mainCmd = null;
+    try {
+      const c = JSON.parse(shown.raw);
+      if (c && typeof c.testCommand === 'string' && c.testCommand.trim() !== '') mainCmd = c.testCommand;
+    } catch {
+      mainCmd = null;
+    }
+    if (mainCmd === null) fail(`main'deki .sdlc/config.json okunamadı veya testCommand içermiyor; birleştirme yapılmadı.${back()}`);
+    testCommandChanged = mainCmd !== config.testCommand;
+    testCommand = mainCmd;
+  }
+
   const before = git(root, 'rev-parse', 'HEAD');
   const merged = gitRun(root, ['merge', '--no-ff', '--no-edit', branch]);
   if (!merged.ok) {
@@ -264,7 +283,7 @@ function cmdMerge(_args, cwd) {
     fail(`${reason}${back()}`);
   }
 
-  const tests = runCommand(config.testCommand, root);
+  const tests = runCommand(testCommand, root);
   if (!tests.ok) {
     const reset = gitRun(root, ['reset', '--hard', before]);
     if (!reset.ok || gitRun(root, ['rev-parse', 'HEAD']).out !== before) {
@@ -280,7 +299,7 @@ function cmdMerge(_args, cwd) {
     if (!push.ok) fail(`Birleştirme yerelde tamamlandı ancak uzak depoya gönderilemedi (git push başarısız): ${push.err}`);
     pushed = true;
   }
-  return { merged: true, commit: git(root, 'rev-parse', '--short', 'HEAD'), pushed };
+  return { merged: true, commit: git(root, 'rev-parse', '--short', 'HEAD'), pushed, testCommandChanged };
 }
 
 const LESSONS_REL = 'docs/sdlc/lessons.md';

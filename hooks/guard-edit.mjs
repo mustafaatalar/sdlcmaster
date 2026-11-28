@@ -4,8 +4,9 @@ import { isDocsPath } from '../lib/git.mjs';
 import { approvalError, crState } from '../lib/cr.mjs';
 import { nearestExistingDir, toplevelOf, sdlcRootOf } from '../lib/project.mjs';
 
+// Senkron yazım: process.exit() öncesi stderr borusu boşaltılmış olur.
 function block(msg) {
-  process.stderr.write(`${msg}\n`);
+  fs.writeSync(2, `${msg}\n`);
   process.exit(2);
 }
 

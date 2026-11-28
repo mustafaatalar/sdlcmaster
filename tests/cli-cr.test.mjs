@@ -302,3 +302,52 @@ test('merge: aynı main\'den açılan iki CR sırayla birleşir, INDEX iki satı
   assert.ok(lessons.includes('a kuralı') && lessons.includes('b kuralı'));
   assert.ok(b);
 });
+
+function setMainTest(dir, cmd) {
+  const cfgPath = path.join(dir, '.sdlc', 'config.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  cfg.testCommand = cmd;
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg));
+}
+
+test('merge: birleştirme sonrası testler main\'in testCommand\'ı ile çalışır', () => {
+  const dir = project();
+  setMainTest(dir, 'node -e "console.log(\'MAIN_TESTI\'); process.exit(1)"');
+  git(dir, 'commit', '-qam', 'main testi kırık');
+  json(sdlc(dir, 'new-cr', '--title', 'Testi Zayiflat'));
+  json(sdlc(dir, 'approve'));
+  setMainTest(dir, 'node -e ""');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'testi değiştir');
+  const before = git(dir, 'rev-parse', 'main').trim();
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /MAIN_TESTI/);
+  assert.equal(git(dir, 'rev-parse', 'main').trim(), before);
+});
+
+test('merge: CR testCommand\'ı değiştirdiyse testCommandChanged bildirilir', () => {
+  const dir = project();
+  const plain = crReady(dir, 'Degismez');
+  assert.equal(json(sdlc(dir, 'merge')).testCommandChanged, false);
+  assert.ok(plain);
+  json(sdlc(dir, 'new-cr', '--title', 'Degisir'));
+  json(sdlc(dir, 'approve'));
+  setMainTest(dir, 'node -e "process.exit(0)"');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', 'yeni test komutu');
+  const r = json(sdlc(dir, 'merge'));
+  assert.equal(r.merged, true);
+  assert.equal(r.testCommandChanged, true);
+});
+
+test('CLI kökü: SDLC projesi içindeki ayrı git deposunda SDLC hazır değil', () => {
+  const dir = project();
+  const nested = path.join(dir, 'vendor', 'lib');
+  fs.mkdirSync(nested, { recursive: true });
+  git(nested, 'init', '-q', '-b', 'main');
+  const r = sdlc(nested, 'status');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /sdlc init/);
+  assert.equal(json(sdlc(path.join(dir, 'docs'), 'status')).project, 'deneme');
+});
