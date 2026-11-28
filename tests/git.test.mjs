@@ -69,6 +69,7 @@ test('unpushedFiles upstream varsa @{u} sonrasını verir (main değil)', () => 
   git(root, 'add', '.');
   git(root, 'commit', '-m', 'itildi');
   git(root, 'update-ref', 'refs/remotes/origin/cr/004-u', 'HEAD');
+  git(root, 'remote', 'add', 'origin', root);
   git(root, 'config', 'branch.cr/004-u.remote', 'origin');
   git(root, 'config', 'branch.cr/004-u.merge', 'refs/heads/cr/004-u');
   write(root, 'one.txt');
