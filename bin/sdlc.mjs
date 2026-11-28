@@ -16,6 +16,8 @@ import {
 import { branchNames, currentBranch, gitRun, userName } from '../lib/git.mjs';
 import { findProjectRoot, loadConfig } from '../lib/config.mjs';
 import { runCommand } from '../lib/run.mjs';
+import { appendLesson } from '../lib/lessons.mjs';
+import { fileURLToPath } from 'node:url';
 
 class CliError extends Error {}
 
@@ -271,6 +273,24 @@ function cmdMerge(_args, cwd) {
   return { merged: true, commit: git(root, 'rev-parse', '--short', 'HEAD'), pushed };
 }
 
+const LESSONS_REL = 'docs/sdlc/lessons.md';
+const LESSONS_TEMPLATE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'project', LESSONS_REL);
+
+function cmdLesson({ opts }, cwd) {
+  const root = requireProject(cwd);
+  const context = strOpt(opts, 'context');
+  const rule = strOpt(opts, 'rule');
+  if (!context) fail('--context zorunludur (dersin çıktığı durum).');
+  if (!rule) fail('--rule zorunludur (gelecekte uygulanacak genel kural).');
+  const file = path.join(root, LESSONS_REL);
+  const md = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : fs.readFileSync(LESSONS_TEMPLATE, 'utf8');
+  const date = today();
+  const who = userName(root) || 'bilinmiyor';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, appendLesson(md, { date, who, context, rule }));
+  return { path: LESSONS_REL, date, who };
+}
+
 export const COMMANDS = {
   init: cmdInit,
   'new-cr': cmdNewCr,
@@ -278,6 +298,7 @@ export const COMMANDS = {
   'set-status': cmdSetStatus,
   status: cmdStatus,
   merge: cmdMerge,
+  lesson: cmdLesson,
 };
 
 export function main(argv, cwd = process.cwd()) {
