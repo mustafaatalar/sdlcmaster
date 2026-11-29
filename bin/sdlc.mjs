@@ -15,13 +15,15 @@ import {
   slugify,
   upsertIndexRow,
 } from '../lib/analysis.mjs';
-import { branchNames, currentBranch, gitRun, userName } from '../lib/git.mjs';
-import { loadConfig } from '../lib/config.mjs';
+import { branchNames, currentBranch, gitRun, unpushedFiles, userName } from '../lib/git.mjs';
+import { loadConfig, projectSlug } from '../lib/config.mjs';
 import { sdlcRootOf, toplevelOf } from '../lib/project.mjs';
 import { runCommand } from '../lib/run.mjs';
 import { appendLesson } from '../lib/lessons.mjs';
-import { crState } from '../lib/cr.mjs';
-import { DockerError, checkCompose, composeConfig, composeFile, hasDb } from '../lib/docker.mjs';
+import { approvalError, crState } from '../lib/cr.mjs';
+import { DockerError, checkCompose, composeConfig, composeFile, composeRun, hasDb } from '../lib/docker.mjs';
+import { waitHealthy } from '../lib/health.mjs';
+import { freePort, writeOverride } from '../lib/preview.mjs';
 import { fileURLToPath } from 'node:url';
 
 class CliError extends Error {}
@@ -389,8 +391,9 @@ function cmdAcCheck(_args, cwd) {
   return { kind: cr.kind, required, missing };
 }
 
-function cmdDockerCheck(_args, cwd) {
-  const root = requireProject(cwd);
+// Docker sözleşmesi denetimi (docker-check, preview): { file, deploy, cfg, violations }; compose dosyası yoksa ya da
+// okunamazsa CliError.
+function dockerContract(root) {
   const file = composeFile(root);
   if (file === null) fail("Proje kökünde docker-compose.yml (ya da compose.yml) yok. Docker sözleşmesi için önce bu dosya yazılmalı.");
   const { deploy } = loadConfig(root);
@@ -401,9 +404,80 @@ function cmdDockerCheck(_args, cwd) {
     if (e instanceof DockerError) fail(e.message);
     throw e;
   }
-  const violations = checkCompose(cfg, { service: deploy.service, port: deploy.port });
+  return { file, deploy, cfg, violations: checkCompose(cfg, { service: deploy.service, port: deploy.port }) };
+}
+
+function cmdDockerCheck(_args, cwd) {
+  const root = requireProject(cwd);
+  const { file, deploy, cfg, violations } = dockerContract(root);
   if (violations.length) fail(violations.join('\n'));
   return { file, service: deploy.service, db: hasDb(cfg), violations };
+}
+
+const OVERRIDE_REL = '.sdlc/preview.override.yml';
+const SECRETS_REL = '.sdlc/secrets.env';
+const NO_ACCEPTANCE_MSG = 'Bu projede kabul testi komutu tanımlı değil; deploy (ve önizleme) kabul testleri olmadan yapılamaz.';
+const tail40 = (text) => text.split(/\r?\n/).slice(-40).join('\n');
+
+async function cmdPreview({ opts }, cwd) {
+  const root = requireProject(cwd);
+  const config = loadConfig(root);
+  const project = `${projectSlug(config)}-preview`;
+
+  if (flagOpt(opts, 'stop')) {
+    const file = composeFile(root);
+    if (file === null) fail('Proje kökünde docker-compose.yml (ya da compose.yml) yok.');
+    const down = composeRun(root, ['-p', project, '-f', file, 'down', ...(flagOpt(opts, 'clean') ? ['-v'] : [])]);
+    if (!down.ok) fail(`Önizleme durdurulamadı:\n${tail40(down.output)}`);
+    return { stopped: true };
+  }
+
+  const approval = approvalError(crState(root));
+  if (approval !== null) fail(approval);
+  const cr = requireCr(root, 'Önizleme yalnızca bir CR veya BRD branch\'inde çalışır.');
+  if (!config.acceptanceCommand) fail(NO_ACCEPTANCE_MSG);
+  const { file, deploy, violations } = dockerContract(root);
+  if (violations.length) fail(violations.join('\n'));
+
+  const port = await freePort();
+  writeOverride(path.join(root, ...OVERRIDE_REL.split('/')), {
+    service: deploy.service,
+    hostPort: port,
+    containerPort: deploy.port,
+    envFile: fs.existsSync(path.join(root, ...SECRETS_REL.split('/'))) ? SECRETS_REL : null,
+  });
+  const base = ['-p', project, '-f', file, '-f', OVERRIDE_REL];
+  const build = composeRun(root, [...base, 'build']);
+  if (!build.ok) fail(`Docker build başarısız:\n${tail40(build.output)}`);
+  const up = composeRun(root, [...base, 'up', '-d']);
+  if (!up.ok) fail(`Docker up başarısız:\n${tail40(up.output)}`);
+
+  const health = await waitHealthy(`http://127.0.0.1:${port}${config.healthPath}`);
+  if (!health.ok) {
+    fail(`Uygulama sağlıklı açılmadı (son durum: ${health.status ?? 'bağlanılamadı'}). Container'lar açık bırakıldı; günlük için: docker compose -p ${project} logs`);
+  }
+
+  const url = `http://localhost:${port}`;
+  const accept = runCommand(config.acceptanceCommand, root, { BASE_URL: url });
+  if (!accept.ok) fail(`Kabul testleri başarısız (önizleme ${url} adresinde açık bırakıldı, durum değişmedi):\n${tail40(accept.output)}`);
+
+  let status = null;
+  const current = readStatus(fs.readFileSync(cr.docPath, 'utf8'));
+  if (current === 'Önizlemede') status = 'Önizlemede';
+  else if (current === 'Onaylandı' || current === 'Geliştirmede') {
+    const clean = gitRun(root, ['status', '--porcelain']).out === '';
+    if (clean && unpushedFiles(root).length === 0) {
+      updateCrDoc(root, cr, 'Önizlemede');
+      git(root, 'add', '-A');
+      git(root, 'commit', '-m', `docs(${itemId(cr)}): önizlemede`);
+      if (hasOrigin(root)) {
+        const push = gitRun(root, ['push', 'origin', cr.branch]);
+        if (!push.ok) fail(`Durum yerelde güncellendi ancak uzak depoya gönderilemedi (git push başarısız): ${push.err}`);
+      }
+      status = 'Önizlemede';
+    }
+  }
+  return { url, project, tests: 'passed', status };
 }
 
 export const COMMANDS = {
@@ -417,8 +491,10 @@ export const COMMANDS = {
   lesson: cmdLesson,
   'ac-check': cmdAcCheck,
   'docker-check': cmdDockerCheck,
+  preview: cmdPreview,
 };
 
+// Senkron işleyici için sayı, async işleyici için Promise<sayı> döner.
 export function main(argv, cwd = process.cwd()) {
   const [sub, ...rest] = argv;
   const handler = COMMANDS[sub];
@@ -426,14 +502,20 @@ export function main(argv, cwd = process.cwd()) {
     process.stderr.write(`Bilinmeyen alt komut: ${sub ?? '(yok)'}\nKullanılabilir alt komutlar: ${Object.keys(COMMANDS).join(', ')}\n`);
     return 1;
   }
-  try {
-    const result = handler(parseArgs(rest), cwd);
+  const ok = (result) => {
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     return 0;
-  } catch (e) {
+  };
+  const bad = (e) => {
     process.stderr.write(`${e instanceof CliError ? e.message : `Beklenmeyen hata: ${e.message}`}\n`);
     return 1;
+  };
+  try {
+    const result = handler(parseArgs(rest), cwd);
+    return result instanceof Promise ? result.then(ok, bad) : ok(result);
+  } catch (e) {
+    return bad(e);
   }
 }
 
-process.exitCode = main(process.argv.slice(2));
+process.exitCode = await main(process.argv.slice(2));

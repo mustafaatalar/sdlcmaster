@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { checkCompose, hasDb, composeFile } from '../lib/docker.mjs';
+import { checkCompose, hasDb, composeFile, composeConfig, DockerError } from '../lib/docker.mjs';
 import { makeTempRepo } from './helpers.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'sdlc.mjs');
@@ -121,12 +121,46 @@ test('CLI docker-check: ihlal varsa exit 1, her ihlal bir satır', { skip: proce
   assert.match(r.stderr, /container_name/);
 });
 
-test('CLI docker-check: docker çalışmıyorsa Docker kurulu değil', { skip: process.platform === 'win32' }, () => {
+test('CLI docker-check: docker kurulu değilse Docker kurulu değil', { skip: process.platform === 'win32' }, () => {
   const root = makeTempRepo();
   fs.writeFileSync(path.join(root, 'docker-compose.yml'), 'services: {}\n');
-  const r = runCli(root, fakeDocker('process.exit(1);'));
+  const r = runCli(root, path.join(root, 'yok-boyle-bir-docker'));
   assert.equal(r.status, 1);
   assert.match(r.stderr, /Docker kurulu değil/);
+});
+
+function withDocker(bin, fn) {
+  const old = process.env.SDLC_DOCKER;
+  process.env.SDLC_DOCKER = bin;
+  try {
+    return fn();
+  } finally {
+    if (old === undefined) delete process.env.SDLC_DOCKER;
+    else process.env.SDLC_DOCKER = old;
+  }
+}
+
+test('composeConfig: docker başlatılamazsa (spawn hatası) Docker kurulu değil', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-dk-'));
+  withDocker(path.join(d, 'yok'), () => {
+    assert.throws(() => composeConfig(d, ['docker-compose.yml']), (e) => e instanceof DockerError && /Docker kurulu değil/.test(e.message));
+  });
+});
+
+test('composeConfig: config sıfırdan farklı çıkarsa Docker dosyası okunamadı + stderr', { skip: process.platform === 'win32' }, () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-dk-'));
+  const bin = fakeDocker('console.error("  services.web hatası  ");process.exit(1);');
+  withDocker(bin, () => {
+    assert.throws(
+      () => composeConfig(d, ['docker-compose.yml']),
+      (e) => e instanceof DockerError && /^Docker dosyası okunamadı: services\.web hatası$/.test(e.message),
+    );
+  });
+});
+
+test('composeConfig: compose dosyası null ise DockerError', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-dk-'));
+  assert.throws(() => composeConfig(d, [null]), (e) => e instanceof DockerError && /docker-compose\.yml/.test(e.message));
 });
 
 test('CLI docker-check: compose dosyası yoksa hata', { skip: process.platform === 'win32' }, () => {
