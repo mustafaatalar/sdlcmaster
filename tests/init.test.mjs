@@ -186,6 +186,20 @@ test('CLI init --upgrade: gitignore satırları, CLAUDE.md deploy satırı ve de
   for (const [f, text] of before) assert.equal(fs.readFileSync(path.join(root, f), 'utf8'), text, f);
 });
 
+test('CLI init --upgrade: kullanıcının "- Deploy notları" satırı korunur', () => {
+  const root = plan1Project();
+  const claudePath = path.join(root, 'CLAUDE.md');
+  const userLine = '- Deploy notları: önce taslak, sonra yayın; elle müdahale yok.';
+  fs.appendFileSync(claudePath, `${userLine}\n`);
+  const r = sdlc(root, 'init', '--upgrade');
+  assert.equal(r.status, 0, r.stderr);
+  const claude = fs.readFileSync(claudePath, 'utf8').split('\n');
+  assert.ok(claude.includes(userLine), 'kullanıcı satırı silinmiş');
+  assert.ok(claude.some((l) => l.startsWith('- Deploy yalnızca `sdlc deploy`')), 'yönetilen kural güncellenmemiş');
+  assert.equal(claude.filter((l) => l.startsWith('- Deploy yalnızca')).length, 1, 'yönetilen kural çoğaldı');
+  assert.ok(!claude.some((l) => l.includes('Deploy henüz kurulu değil')), 'eski deploy satırı kaldırılmadı');
+});
+
 test('CLI init --upgrade: yalnız hazır projede ve cr/ ya da brd/ branch\'inde çalışır', () => {
   const notReady = makeTempRepo({ sdlc: false });
   const nr = sdlc(notReady, 'init', '--upgrade');

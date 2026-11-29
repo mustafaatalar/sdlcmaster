@@ -329,6 +329,10 @@ test('env-set: anahtarlar eklenir/güncellenir, izin 600, değerler çıktıda y
   assert.deepEqual(r.json, { ok: true, keys: ['A', 'B'] });
   assert.ok(!r.stdout.includes('x y'));
   assert.equal((fs.statSync(envFile).mode & 0o777).toString(8), '600');
+  // env-set de proje/ortam dizinlerini nginx'in geçebileceği biçimde (711) bırakır.
+  const envDir = srv.envDir('deneme');
+  assert.equal((fs.statSync(path.dirname(envDir)).mode & 0o777).toString(8), '711');
+  assert.equal((fs.statSync(envDir).mode & 0o777).toString(8), '711');
   assert.equal(fs.readFileSync(envFile, 'utf8'), 'A=1\nB=x y\n');
   const r2 = runRemote(srv, ['env-set', 'deneme'], { input: 'A=2\n' });
   assert.equal(r2.code, 0, r2.stdout);

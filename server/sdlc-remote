@@ -130,6 +130,14 @@ set_project() {
   COMPOSE_PROJECT="$PROJ-$ENV_NAME"
 }
 
+# Proje ve ortam dizinlerini varsayılan umask ile oluşturur, sonra ikisini 711 yapar: nginx worker'ı
+# (www-data) $ENV_DIR/current/release.json'a geçebilsin, ama dizinler listelenemesin. Gizli veri backups/
+# (700), dump dosyaları ve .env (600) altında kalır; release klasörü 755, release.json 644'tür.
+ensure_env_dirs() {
+  mkdir -p "$SDLC_ROOT/$PROJ" "$ENV_DIR"
+  chmod 711 "$SDLC_ROOT/$PROJ" "$ENV_DIR"
+}
+
 state_file() { printf '%s/state.json' "$ENV_DIR"; }
 
 # state.json'dan dize alanı (yoksa ya da null ise boş).
@@ -202,7 +210,7 @@ take_lock() { # <dizin>
 
 # Proje kilidi (deploy, rollback, confirm, env-set ortak). Alınamazsa 1.
 try_env_lock() {
-  (umask 077 && mkdir -p "$ENV_DIR")
+  ensure_env_dirs
   take_lock "$ENV_DIR/.lock" || return 1
   LOCK_HELD="$ENV_DIR/.lock"
 }
@@ -610,7 +618,7 @@ cmd_deploy() {
   [ -n "$domain" ] || https=0
   # Argüman hataları stdin'e dokunmadan çıkar; bundan sonraki erken çıkışlar akışı (süre sınırlı) tüketir.
   DRAIN_STDIN=1
-  (umask 077 && mkdir -p "$ENV_DIR")
+  ensure_env_dirs
   start_output_log "$ENV_DIR/deploy-$REL.out"
 
   # Kilit ve doğrulanmamış sürüm kontrolü
@@ -636,6 +644,7 @@ cmd_deploy() {
   cat > "$tar"
   DRAIN_STDIN=0
   mkdir "$rel_dir"
+  chmod 755 "$rel_dir"
   CREATED_REL=1
   if ! tar -xf "$tar" -C "$rel_dir" 2>&1; then
     deploy_fail unpack false false "Sürüm arşivi açılamadı."
@@ -651,6 +660,7 @@ cmd_deploy() {
   ln -sfn "$ENV_DIR/.env" "$rel_dir/.env"
   printf '{"sha":%s,"release":%s,"date":%s,"by":%s}\n' "$(json_str "$sha")" "$(json_str "$REL")" \
     "$(json_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)")" "$(json_str "$BY")" > "$rel_dir/release.json"
+  chmod 644 "$rel_dir/release.json"
 
   # 2. Port
   local rc=0
@@ -913,7 +923,7 @@ cmd_env_set() {
   local in out line key n=0 keys="" first=1 k
   [ "$#" -eq 1 ] || die "Kullanım: sdlc-remote env-set <proje>"
   set_project "$1"
-  (umask 077 && mkdir -p "$ENV_DIR")
+  ensure_env_dirs
   lock_or_die
   in="$ENV_DIR/.env-set.$$"
   out="$ENV_DIR/.env.tmp.$$"

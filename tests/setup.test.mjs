@@ -391,9 +391,13 @@ test('setup.sh: json_words glob genişletmez; chown -R yok', opts, () => {
   assert.doesNotMatch(src, /chown\s+-R/);
 });
 
-test('setup.sh: nginx include etkinliği nginx -T ile doğrulanır; certbot yenileme deploy-hook taşır', opts, () => {
+test('setup.sh: nginx include etkinliği nginx -T çıktısından doğrulanır (SIGPIPE yok); certbot yenileme deploy-hook taşır', opts, () => {
   const src = read(path.join(ROOT, 'server', 'setup.sh'));
-  assert.match(src, /nginx -T 2> \/dev\/null \| grep -q ['"]?sdlc-sites/);
+  // Çıktı önce değişkene alınır; `nginx -T | grep -q` pipefail altında 141 (SIGPIPE) dönebilirdi.
+  assert.match(src, /nginx_out=\$\(nginx -T 2>&1 < \/dev\/null\)/);
+  assert.match(src, /case "\$nginx_out" in\s*\n\s*\*sdlc-sites\*\)/);
+  assert.match(src, /nginx yapılandırması geçersiz: \$nginx_first/);
+  assert.doesNotMatch(src, /nginx -T 2> \/dev\/null \| grep/);
   assert.match(src, /conf\.d\/\*\.conf/);
   assert.match(src, /--deploy-hook "systemctl reload nginx"/);
 });

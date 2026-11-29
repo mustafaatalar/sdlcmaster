@@ -397,10 +397,18 @@ EOF
   fi
   say "nginx include hazır: $include_file"
   # conf.d devre dışıysa (nginx.conf içinde include yok) yazdığımız dosya etkisiz kalır; sessizce geçme.
+  # Çıktı önce değişkene alınır: `nginx -T | grep -q` pipefail altında erken kapanan boru yüzünden 141
+  # (SIGPIPE) dönebilir ve geçerli yapılandırma yanlışlıkla reddedilirdi.
   if ! is_dry; then
-    if ! nginx -T 2> /dev/null | grep -q sdlc-sites; then
-      fail_json "nginx yapılandırması conf.d/*.conf dosyalarını içermiyor (nginx.conf içinde 'include $NGINX_ETC/conf.d/*.conf;' satırı yok); sdlc include etkin değil, kurulum durduruldu."
+    nginx_out=""
+    if ! nginx_out=$(nginx -T 2>&1 < /dev/null); then
+      nginx_first=$(printf '%s\n' "$nginx_out" | head -n 5)
+      fail_json "nginx yapılandırması geçersiz: $nginx_first"
     fi
+    case "$nginx_out" in
+      *sdlc-sites*) ;;
+      *) fail_json "nginx yapılandırması conf.d/*.conf dosyalarını içermiyor (nginx.conf içinde 'include $NGINX_ETC/conf.d/*.conf;' satırı yok); sdlc include etkin değil, kurulum durduruldu." ;;
+    esac
   fi
 
   # ---------------------------------------------------------------- sdlc-remote (gömülü)

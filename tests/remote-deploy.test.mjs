@@ -93,7 +93,14 @@ test('ikinci deploy: aynı port, previous, db yedeği', opts, () => {
   assert.ok(fs.statSync(dump).size > 0);
   assert.equal((fs.statSync(dump).mode & 0o777).toString(8), '600', 'yedek dünyaya açık');
   assert.equal((fs.statSync(path.join(envDir, 'backups')).mode & 0o777).toString(8), '700', 'backups dizini dünyaya açık');
-  assert.equal((fs.statSync(envDir).mode & 0o777).toString(8), '700', 'ortam dizini dünyaya açık');
+  // nginx worker'ı (www-data) current/release.json'a geçebilmeli: proje ve ortam dizini 711 (geçiş var,
+  // listeleme yok). Sürüm dizini 755, release.json 644.
+  const projDir = path.dirname(envDir);
+  assert.equal((fs.statSync(projDir).mode & 0o777).toString(8), '711', 'proje dizini nginx için gezilemiyor');
+  assert.equal((fs.statSync(envDir).mode & 0o777).toString(8), '711', 'ortam dizini nginx için gezilemiyor');
+  const relDir = path.join(envDir, 'releases', id2);
+  assert.equal((fs.statSync(relDir).mode & 0o777).toString(8), '755', 'sürüm dizini nginx için okunamıyor');
+  assert.equal((fs.statSync(path.join(relDir, 'release.json')).mode & 0o777).toString(8), '644', 'release.json nginx tarafından okunamıyor');
   assert.match(srv.dockerLogText(), /exec -T db sh -c pg_dump -U "\$POSTGRES_USER" -Fc "\$POSTGRES_DB"/);
   assert.ok(!fs.existsSync(path.join(envDir, 'backups', `${id1}.dump`)), 'ilk deploy yedek almamalı');
   assert.equal(fs.readFileSync(path.join(srv.root, 'ports.tsv'), 'utf8').trim().split('\n').length, 1);
