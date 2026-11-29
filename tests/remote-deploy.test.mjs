@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { makeServer, makeTar, releaseId, runRemote, deploy, SERVER_IP, SCRIPT } from './remote/harness.mjs';
 
 const win = process.platform === 'win32';
@@ -482,4 +482,42 @@ test('tar bozuksa stage unpack', opts, () => {
   const r = deploy(srv, 'deneme', releaseId(1, sha), 'bu bir tar degil');
   assert.equal(r.code, 1);
   assert.equal(r.json.stage, 'unpack');
+});
+
+// stdin'i hiç kapatılmayan bir boruyla betiği çalıştırır; { code, json, ms }.
+function runOpenStdin(srv, args, env = {}) {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const c = spawn('bash', [SCRIPT, ...args], { env: srv.env(env), stdio: ['pipe', 'pipe', 'pipe'] });
+    c.stdin.on('error', () => {});
+    c.stdin.write('yarım arşiv');
+    let out = '';
+    c.stdout.on('data', (d) => (out += d));
+    c.on('close', (code) => {
+      const lines = out.split('\n').filter(Boolean);
+      let json = null;
+      try {
+        json = JSON.parse(lines[lines.length - 1]);
+      } catch {
+        json = null;
+      }
+      c.stdin.destroy();
+      resolve({ code, json, ms: Date.now() - start, out });
+    });
+  });
+}
+
+test('stdin kapanmasa da betik asılı kalmaz: argüman hatası stdin okumaz, erken deploy_fail süre sınırlı tüketir', opts, async () => {
+  const srv = makeServer();
+  const { tar, sha } = makeTar();
+  const bad = await runOpenStdin(srv, ['deploy', '../x', releaseId(1, sha), '--service', 'web', '--port', '8080', '--health', '/', '--by', 'a'], { SDLC_DRAIN_TIMEOUT: '60' });
+  assert.equal(bad.code, 1);
+  assert.equal(bad.json.ok, false);
+  assert.ok(bad.ms < 10000, `argüman hatası ${bad.ms} ms sürdü`);
+
+  assert.equal(deploy(srv, 'deneme', releaseId(1, sha), tar).code, 0);
+  const locked = await runOpenStdin(srv, ['deploy', 'deneme', releaseId(2, sha), '--service', 'web', '--port', '8080', '--health', '/', '--by', 'a'], { SDLC_DRAIN_TIMEOUT: '1' });
+  assert.equal(locked.code, 1);
+  assert.equal(locked.json.stage, 'lock', locked.out);
+  assert.ok(locked.ms < 10000, `kilit hatası ${locked.ms} ms sürdü`);
 });

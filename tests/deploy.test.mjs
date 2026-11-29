@@ -15,24 +15,62 @@ const BIN = path.join(ROOT, 'bin', 'sdlc.mjs');
 const REMOTE_SCRIPT = path.join(ROOT, 'server', 'sdlc-remote');
 const win = process.platform === 'win32';
 
-// Sahte ssh: argümanları (uzak komut tırnaksız) ve stdin'i kaydeder; uzak komut adına göre FAKE_REMOTE_* çıktısı verir.
+// Sahte ssh: argümanları (uzak komut kabuk gibi sözcüklere ayrılmış) ve stdin'i kaydeder; uzak komut adına göre FAKE_REMOTE_* çıktısı verir.
 const FAKE_SSH = `#!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
 const dir = path.dirname(new URL(import.meta.url).pathname);
 const args = process.argv.slice(2);
-const cmd = args[args.length - 1].replace(/'/g, '');
+// POSIX kabuğu gibi sözcüklere ayırır: tek tırnak, çift tırnak, ters bölü.
+function words(s) {
+  const out = [];
+  let cur = null;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "'") {
+      const j = s.indexOf("'", i + 1);
+      cur = (cur ?? '') + s.slice(i + 1, j);
+      i = j;
+    } else if (ch === '\\\\') {
+      cur = (cur ?? '') + s[++i];
+    } else if (ch === '"') {
+      let j = i + 1;
+      let v = '';
+      while (s[j] !== '"') { if (s[j] === '\\\\') j++; v += s[j++]; }
+      cur = (cur ?? '') + v;
+      i = j;
+    } else if (/\\s/.test(ch)) {
+      if (cur !== null) out.push(cur);
+      cur = null;
+    } else cur = (cur ?? '') + ch;
+  }
+  if (cur !== null) out.push(cur);
+  return out;
+}
+const argv = words(args[args.length - 1]);
+const cmd = argv.join(' ');
 const n = fs.readdirSync(dir).filter((f) => f.startsWith('stdin-')).length + 1;
 const chunks = [];
 for await (const c of process.stdin) chunks.push(c);
 fs.writeFileSync(path.join(dir, 'stdin-' + n + '.bin'), Buffer.concat(chunks));
-fs.appendFileSync(path.join(dir, 'ssh.log'), JSON.stringify({ args: args.slice(0, -1), cmd, stdin: 'stdin-' + n + '.bin' }) + '\\n');
+fs.appendFileSync(path.join(dir, 'ssh.log'), JSON.stringify({ args: args.slice(0, -1), argv, cmd, stdin: 'stdin-' + n + '.bin' }) + '\\n');
 const env = process.env;
 if (env.FAKE_SSH_EXIT) {
   process.stderr.write('ssh: connect to host x port 22: Connection refused\\n');
   process.exit(Number(env.FAKE_SSH_EXIT));
 }
 const out = (s) => process.stdout.write(s + '\\n');
+// Kurulu oturumun kopması: verilen uzak komutta önce satır yazılır, sonra 255.
+const name = argv[0] === '/srv/projects/.sdlc/bin/sdlc-remote' ? argv[1] : null;
+if (env.FAKE_SSH_DROP && env.FAKE_SSH_DROP === name) {
+  out('> ' + name + ' başladı');
+  process.stderr.write('Connection to x closed by remote host.\\n');
+  process.exit(255);
+}
+if (env.FAKE_SSH_REFUSE && env.FAKE_SSH_REFUSE === name) {
+  process.stderr.write('ssh: connect to host x port 22: Connection refused\\n');
+  process.exit(255);
+}
 const last = (s) => { out(s); process.exit(JSON.parse(s).ok ? 0 : 1); };
 if (cmd.includes('setup-version')) out(env.FAKE_REMOTE_SETUP ?? '1');
 else if (cmd.includes('cat >')) {}
@@ -40,7 +78,7 @@ else if (/sdlc-remote --version$/.test(cmd)) out(env.FAKE_REMOTE_VERSION ?? '1')
 else if (/sdlc-remote deploy /.test(cmd)) {
   out('> Sürüm açılıyor');
   out('derleme çıktısı');
-  last(env.FAKE_REMOTE_DEPLOY ?? JSON.stringify({ ok: true, release: cmd.split(' ')[3], url: env.FAKE_URL, port: 20001, https: false, dns: 'tanımsız', cert: null, verified: false }));
+  last(env.FAKE_REMOTE_DEPLOY ?? JSON.stringify({ ok: true, release: argv[3], url: env.FAKE_URL, port: 20001, https: false, dns: 'tanımsız', cert: null, verified: false }));
 } else if (/sdlc-remote rollback /.test(cmd)) {
   last(env.FAKE_REMOTE_ROLLBACK ?? JSON.stringify({ ok: true, current: '20261128-000000-abcdef1', dbRestored: true, backup: 'x', backupDate: 'y', previousHealthy: true, message: 'Önceki sürüme (20261128-000000-abcdef1) geri dönüldü.' }));
 } else if (/sdlc-remote confirm /.test(cmd)) last('{"ok":true}');
@@ -331,12 +369,12 @@ test('CLI deploy: kabul testi başarısız → rollback, önceki sürüm de aç�
   }
 });
 
-test('CLI deploy: uzak betik eskiyse önce yüklenir, sonra deploy', { skip: win }, async () => {
+for (const version of ['0', 'bilinmiyor']) test(`CLI deploy: uzak betik eskiyse/okunamazsa (${version}) önce yüklenir, sonra deploy`, { skip: win }, async () => {
   const { dir } = project();
   const live = await liveServer(git(dir, 'rev-parse', 'HEAD').trim());
   const f = fakes();
   try {
-    const r = await runCli(dir, f, { FAKE_URL: live.url, FAKE_REMOTE_VERSION: '0' });
+    const r = await runCli(dir, f, { FAKE_URL: live.url, FAKE_REMOTE_VERSION: version });
     assert.equal(r.status, 0, r.stderr);
     const calls = f.calls();
     const iu = calls.findIndex((c) => c.cmd.includes('cat > /srv/projects/.sdlc/bin/sdlc-remote.new'));
@@ -364,4 +402,96 @@ test('CLI deploy: ssh bağlanamazsa (255) açık hata', { skip: win }, async () 
   const r = await runCli(dir, f, { FAKE_SSH_EXIT: '255' });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /Sunucuya bağlanılamadı \(deploy@10\.0\.0\.5\)\. SSH anahtarınızın sunucuya eklendiğinden emin olun\./);
+});
+
+test('CLI deploy: sunucudaki betik eklentiden yeniyse yüklemeden durur', { skip: win }, async () => {
+  const { dir } = project();
+  const f = fakes();
+  const r = await runCli(dir, f, { FAKE_REMOTE_VERSION: '99' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Sunucudaki betik eklentinizden yeni; eklentiyi güncelleyin \(claude plugin update sdlc@sdlc\)\./);
+  assert.ok(!remoteCmds(f).some((c) => c.includes('cat >') || c.includes('sdlc-remote deploy ')));
+});
+
+test('CLI deploy: deploy sırasında oturum koparsa (satır + 255) bağlantı koptu raporu, rollback yok', { skip: win }, async () => {
+  const { dir } = project();
+  const f = fakes();
+  const r = await runCli(dir, f, { FAKE_SSH_DROP: 'deploy' });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /bağlantı kopmuş olabilir/);
+  assert.match(r.stderr, /sdlc deploy --status/);
+  assert.doesNotMatch(r.stderr, /Sunucuya bağlanılamadı/);
+  assert.ok(!remoteCmds(f).some((c) => c.includes('rollback')));
+  assert.equal(status(dir, BRD_DOC), 'Geliştirmede');
+});
+
+for (const [mode, reason] of [['FAKE_SSH_DROP', /onaylanamadı: sunucu bağlantısı koptu/], ['FAKE_SSH_REFUSE', /onaylanamadı: Sunucuya bağlanılamadı/]]) {
+  test(`CLI deploy: confirm sırasında bağlantı hatası (${mode}) bağlamıyla raporlanır`, { skip: win }, async () => {
+    const { dir } = project();
+    const live = await liveServer(git(dir, 'rev-parse', 'HEAD').trim());
+    const f = fakes();
+    try {
+      const r = await runCli(dir, f, { FAKE_URL: live.url, [mode]: 'confirm' });
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /Deploy ve kabul testleri başarılı/);
+      assert.match(r.stderr, reason);
+      assert.match(r.stderr, /Sürüm doğrulanmadı olarak kaldı; iş kalemlerinin durumu değiştirilmedi\./);
+      assert.match(r.stderr, /sdlc deploy --verify/);
+      assert.equal(status(dir, BRD_DOC), 'Geliştirmede');
+      assert.equal(git(dir, 'log', '-1', '--format=%s').trim(), 'kurulum');
+    } finally {
+      await live.close();
+    }
+  });
+}
+
+test('CLI deploy: ilk deploy doğrulanamaz ve geri alınacak sürüm yoksa yeni sürümün çalıştığını söyler', { skip: win }, async () => {
+  const { dir } = project();
+  const live = await liveServer('0'.repeat(40));
+  const f = fakes();
+  const rb = JSON.stringify({ ok: false, current: '20261129-100000-abcdef1', dbRestored: false, backup: null, backupDate: null, previousHealthy: null, message: 'Geri dönülecek önceki sürüm yok.' });
+  try {
+    const r = await runCli(dir, f, { FAKE_URL: live.url, FAKE_REMOTE_ROLLBACK: rb });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /Geri alma başarısız: Geri dönülecek önceki sürüm yok\./);
+    assert.match(r.stderr, /Yeni sürüm \(20261129-100000-abcdef1\) çalışmaya devam ediyor ve doğrulanmadı\./);
+    assert.match(r.stderr, /'sdlc deploy --verify'/);
+    assert.match(r.stderr, /'sdlc deploy --rollback'/);
+  } finally {
+    await live.close();
+  }
+});
+
+test('CLI deploy: confirm sonrası push başarısızsa deploy\'un canlıda olduğunu söyler', { skip: win }, async () => {
+  const { dir } = project();
+  const hook = path.join(dir, '.git', 'hooks', 'pre-push');
+  fs.writeFileSync(hook, '#!/bin/sh\necho push reddedildi >&2\nexit 1\n');
+  fs.chmodSync(hook, 0o755);
+  const live = await liveServer(git(dir, 'rev-parse', 'HEAD').trim());
+  const f = fakes();
+  try {
+    const r = await runCli(dir, f, { FAKE_URL: live.url });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, new RegExp(`Deploy başarılı ve canlıda \\(${live.url.replace(/[.]/g, '\\.')}, sürüm `));
+    assert.match(r.stderr, /uzak depoya gönderilemedi/);
+    assert.ok(remoteCmds(f).some((c) => c.endsWith('confirm deneme')));
+  } finally {
+    await live.close();
+  }
+});
+
+test("CLI deploy: --by değeri kabuktan bozulmadan geçer (O'Brien Ş)", { skip: win }, async () => {
+  const { dir } = project();
+  git(dir, 'config', 'user.name', "O'Brien Ş");
+  const live = await liveServer(git(dir, 'rev-parse', 'HEAD').trim());
+  const f = fakes();
+  try {
+    const r = await runCli(dir, f, { FAKE_URL: live.url });
+    assert.equal(r.status, 0, r.stderr);
+    const call = f.calls().find((c) => c.argv[1] === 'deploy');
+    assert.equal(call.argv[call.argv.indexOf('--by') + 1], "O'Brien Ş");
+    assert.equal(call.argv[call.argv.length - 1], "O'Brien Ş");
+  } finally {
+    await live.close();
+  }
 });

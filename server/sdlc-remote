@@ -54,9 +54,22 @@ json_str_or_null() {
 }
 
 # Komut deploy ise ve stdin henüz okunmadıysa akışı tüket (ssh tarafı yazarken boru kırılmasın).
+# Süre sınırlı: yazan taraf akışı hiç kapatmazsa en geç DRAIN_TIMEOUT sn sonra bırakılır (betik asılı kalmaz).
+# Arka plan işinin stdin'i açıkça <&0 ile verilir (iş denetimi kapalıyken varsayılan /dev/null'dur).
 DRAIN_STDIN=0
+DRAIN_TIMEOUT="${SDLC_DRAIN_TIMEOUT:-30}"
 drain_stdin() {
-  if [ "$DRAIN_STDIN" = 1 ] && [ ! -t 0 ]; then cat > /dev/null 2>&1 || true; fi
+  local c w
+  if [ "$DRAIN_STDIN" = 1 ] && [ ! -t 0 ]; then
+    cat <&0 > /dev/null 2>&1 &
+    c=$!
+    (sleep "$DRAIN_TIMEOUT"; kill "$c" 2> /dev/null) < /dev/null > /dev/null 2>&1 &
+    w=$!
+    # İş tablosundan çıkar: öldürülünce kabuk "Terminated" bildirimini çıktıya (son JSON'dan sonra) yazmasın.
+    disown "$w" 2> /dev/null || true
+    wait "$c" 2> /dev/null || true
+    kill "$w" 2> /dev/null || true
+  fi
   DRAIN_STDIN=0
 }
 
@@ -562,7 +575,6 @@ auto_rollback() { # <stage> <mesaj>
 
 cmd_deploy() {
   local service="" cport="" domain="" https=0 rel_dir base tar sha dump="" conflict url dns cert="" https_json=false ufw_state
-  DRAIN_STDIN=1
   [ "$#" -ge 2 ] || die "Kullanım: sdlc-remote deploy <proje> <sürüm-id> --service <ad> --port <n> --health <yol> [--domain <d> --https] --by <isim>"
   set_project "$1"
   REL="$2"
@@ -587,6 +599,8 @@ cmd_deploy() {
   if [ -n "$domain" ]; then matches "$domain" "$RE_DOMAIN" || die "Geçersiz alan adı: $domain"; fi
   [ -n "$BY" ] || BY="bilinmiyor"
   [ -n "$domain" ] || https=0
+  # Argüman hataları stdin'e dokunmadan çıkar; bundan sonraki erken çıkışlar akışı (süre sınırlı) tüketir.
+  DRAIN_STDIN=1
   mkdir -p "$ENV_DIR"
   start_output_log "$ENV_DIR/deploy-$REL.out"
 

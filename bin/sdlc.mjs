@@ -30,7 +30,7 @@ import { DockerError, checkCompose, composeConfig, composeFile, composeRun, hasD
 import { waitHealthy } from '../lib/health.mjs';
 import { freePort, writeOverride } from '../lib/preview.mjs';
 import { RemoteError, ensureRemoteScript, runRemote } from '../lib/remote.mjs';
-import { deployFailureMessage, dnsDecision, releaseId, rollbackReport, tail40, verifyLive } from '../lib/deploy.mjs';
+import { UNVERIFIED_HINT, deployFailureMessage, dnsDecision, releaseId, rollbackReport, tail40, verifyLive } from '../lib/deploy.mjs';
 import { fileURLToPath } from 'node:url';
 
 class CliError extends Error {}
@@ -495,7 +495,7 @@ async function streamDeploy(root, deployCfg, args) {
     if (archive.exitCode === null && archive.signalCode === null) archive.kill();
   }
   const err = await archived;
-  if (remote.result === null && err !== '') fail(`Kaynak arşivi hazırlanamadı (git archive başarısız): ${err}`);
+  if (remote.result === null && !remote.dropped && err !== '') fail(`Kaynak arşivi hazırlanamadı (git archive başarısız): ${err}`);
   return remote;
 }
 
@@ -553,19 +553,34 @@ async function cmdDeploy(_args, cwd) {
     fail(rollbackReport(verify, rb));
   }
 
-  const confirmed = await runRemote(deploy, ['confirm', project]);
-  if (!confirmed.result?.ok) {
-    fail(`Deploy ve kabul testleri başarılı (${url}), ancak sunucuda sürüm onaylanamadı: ${confirmed.result?.message ?? tail40(remoteOutput(confirmed))}\nSürüm doğrulanmadı olarak kaldı; iş kalemlerinin durumu değiştirilmedi.`);
+  // confirm: sunucuda sürüm doğrulandı olarak işaretlenir; olmazsa deploy ve testler başarılı ama sürüm doğrulanmadı.
+  let confirmError = null;
+  try {
+    const confirmed = await runRemote(deploy, ['confirm', project]);
+    if (!confirmed.result?.ok) {
+      confirmError = confirmed.result?.message
+        ?? (confirmed.dropped ? 'sunucu bağlantısı koptu' : tail40(remoteOutput(confirmed)) || 'sunucudan sonuç alınamadı');
+    }
+  } catch (e) {
+    if (!(e instanceof RemoteError)) throw e;
+    confirmError = e.message;
+  }
+  if (confirmError !== null) {
+    fail(`Deploy ve kabul testleri başarılı (${url}), ancak sunucuda sürüm onaylanamadı: ${confirmError}\nSürüm doğrulanmadı olarak kaldı; iş kalemlerinin durumu değiştirilmedi. ${UNVERIFIED_HINT}`);
   }
 
-  const live = markLive(root, today());
-  if (live.length) {
-    git(root, 'add', '--', 'docs/analysis');
-    git(root, 'commit', '-m', `docs: ${live.join(', ')} ${LIVE_STATUS.toLocaleLowerCase('tr')}`);
-    const push = gitRun(root, ['push', 'origin', 'main']);
-    if (!push.ok) {
-      fail(`Deploy başarılı (${url}); ${live.join(', ')} durumu main'de commit edildi ancak uzak depoya gönderilemedi (git push başarısız): ${push.err}`);
+  // Buradan sonra deploy tamamlanmış ve canlıdadır; durum güncellemesindeki hata bunu söyleyerek raporlanır.
+  let live = [];
+  try {
+    live = markLive(root, today());
+    if (live.length) {
+      git(root, 'add', '--', 'docs/analysis');
+      git(root, 'commit', '-m', `docs: ${live.join(', ')} ${LIVE_STATUS.toLocaleLowerCase('tr')}`);
+      const push = gitRun(root, ['push', 'origin', 'main']);
+      if (!push.ok) fail(`${live.join(', ')} durumu main'de commit edildi ancak uzak depoya gönderilemedi (git push başarısız): ${push.err}`);
     }
+  } catch (e) {
+    fail(`Deploy başarılı ve canlıda (${url}, sürüm ${remote.result.release ?? release}); ancak iş kalemlerinin durumu güncellenemedi: ${e.message}`);
   }
   const r = remote.result;
   return { url, release: r.release ?? release, sha, https: r.https === true, dns: r.dns ?? null, cert: r.cert ?? null, tests: 'passed', live, rolledBack: false };
