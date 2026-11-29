@@ -2,4 +2,13 @@
 # Sahte sudo: argümanları FAKE_SUDO_LOG'a yazar ve çalıştırır.
 [ "${1:-}" = "-n" ] && shift
 [ -n "${FAKE_SUDO_LOG:-}" ] && printf 'sudo %s\n' "$*" >> "$FAKE_SUDO_LOG"
+# Sunucudaki sarmalayıcıların test karşılıkları (mutlak yol oldukları için exec edilemezler).
+case "${1:-}" in
+  /usr/local/sbin/sdlc-certbot)
+    shift
+    [ "${FAKE_CERTBOT_FAIL:-}" = "1" ] && { echo "Challenge failed (sahte)" >&2; exit 1; }
+    exit 0 ;;
+  /usr/local/sbin/sdlc-ufw-allow)
+    exit 0 ;;
+esac
 exec "$@"

@@ -696,8 +696,15 @@ async function serverSetup({ opts }, cwd) {
   if (!RE_EMAIL.test(email)) fail(`Geçersiz e-posta adresi: ${email}`);
   const key = readSetupKey(cwd, opts.key);
   const r = await runSetup(host, { email, pubkeyB64: Buffer.from(key, 'utf8').toString('base64') });
-  if (!r.result) fail(`Sunucu kurulumu yanıtı okunamadı: ${(r.stderr || r.lines.join('\n')).trim() || 'çıktı boş'}`);
-  if (!r.result.ok) fail(r.result.message || 'Sunucu kurulumu başarısız oldu.');
+  const tail = tail40(remoteOutput(r));
+  if (r.dropped) {
+    fail(`Sunucu bağlantısı koptu; kurulum sonucu alınamadı.${tail ? `\nSon çıktı:\n${tail}` : ''}`);
+  }
+  if (!r.result) fail(`Sunucu kurulumu yanıtı okunamadı.${tail ? `\nSon çıktı:\n${tail}` : ''}`);
+  if (!r.result.ok) {
+    const where = r.result.step ? `${r.result.step} adımı: ` : '';
+    fail(`Sunucu kurulumu başarısız (${where}${r.result.message || 'neden bildirilmedi'}).${tail ? `\nSon çıktı:\n${tail}` : ''}`);
+  }
   return { ...r.result, host };
 }
 

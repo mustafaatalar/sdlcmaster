@@ -68,6 +68,11 @@ if (env.FAKE_SSH_REFUSE && env.FAKE_SSH_REFUSE === name) {
   process.exit(255);
 }
 const last = (s) => { out(s); process.exit(JSON.parse(s).ok ? 0 : 1); };
+if (env.FAKE_SSH_DROP_SETUP && /^bash -s -- /.test(cmd)) {
+  out('> plan: kurulum');
+  process.stderr.write('Connection to x closed by remote host.\\n');
+  process.exit(255);
+}
 if (cmd.includes('setup-version')) out(env.FAKE_REMOTE_SETUP ?? '1');
 else if (cmd.includes('cat >')) {}
 else if (/sdlc-remote --version$/.test(cmd)) out(env.FAKE_REMOTE_VERSION ?? '1');
@@ -88,6 +93,7 @@ else if (/sdlc-remote deploy /.test(cmd)) {
 } else if (/sdlc-remote confirm /.test(cmd)) last('{"ok":true}');
 else if (/^bash -s -- /.test(cmd)) {
   out('> plan: kurulum');
+  for (const l of (env.FAKE_REMOTE_SETUP_LINES ?? '').split('|').filter(Boolean)) out(l);
   last(env.FAKE_REMOTE_SETUP_RESULT ?? JSON.stringify({ ok: true, os: 'ubuntu-24.04', installed: [], existing: { ports: [22], nginxSites: [], containers: [] }, rootLoginAdvice: true }));
 }
 else last('{"ok":false,"message":"bilinmeyen"}');

@@ -28,6 +28,7 @@ function makeHost(osRelease = UBUNTU) {
     auth: path.join(base, 'home', 'deploy', '.ssh', 'authorized_keys'),
     osRelease: path.join(base, 'os-release'),
     bin: path.join(base, 'bin'),
+    sbin: path.join(base, 'usr', 'local', 'sbin'),
   };
   fs.mkdirSync(h.bin);
   fs.writeFileSync(h.osRelease, osRelease);
@@ -35,8 +36,11 @@ function makeHost(osRelease = UBUNTU) {
     fs.writeFileSync(path.join(h.bin, name), `#!/usr/bin/env bash\n${body}\n`);
     fs.chmodSync(path.join(h.bin, name), 0o755);
   };
+  h.fake = fake;
   fake('docker', 'case "$*" in "compose version") echo "Docker Compose version v2.29.0" ;; "ps --format {{.Names}}") echo yelken-web; echo yelken-db ;; *) exit 1 ;; esac');
   fake('ss', 'printf "LISTEN 0 4096 0.0.0.0:22 0.0.0.0:*\\nLISTEN 0 511 [::]:80 [::]:*\\nLISTEN 0 511 0.0.0.0:80 0.0.0.0:*\\n"');
+  // Test makinesinde visudo/sudo paketine bağımlı olmamak için doğrulama sahte.
+  fake('visudo', 'exit 0');
   h.env = (extra = {}) => ({
     ...process.env,
     PATH: `${h.bin}${path.delimiter}${process.env.PATH}`,
@@ -48,15 +52,18 @@ function makeHost(osRelease = UBUNTU) {
     SDLC_ACME_DIR: h.acme,
     SDLC_LE_DIR: h.le,
     SDLC_AUTH_KEYS: h.auth,
+    SDLC_SBIN: h.sbin,
+    SDLC_VISUDO: path.join(h.bin, 'visudo'),
+    SDLC_TEST_DEPLOY_USER_MISSING: '1',
     ...extra,
   });
   return h;
 }
 
 // CLI'nin gönderdiği yükün aynısını `bash -s --` stdin'ine verir (gerçek kullanım biçimi).
-function runSetup(h, { email = 'a@b.c', key = KEY, env = {}, args } = {}) {
+function runSetup(h, { email = 'a@b.c', key = KEY, env = {}, args, payload } = {}) {
   const r = spawnSync('bash', ['-s', '--', ...(args ?? ['--email', email, '--pubkey-b64', b64(key)])], {
-    input: setupPayload(),
+    input: payload ?? setupPayload(),
     env: h.env(env),
     encoding: 'utf8',
   });
@@ -66,6 +73,13 @@ function runSetup(h, { email = 'a@b.c', key = KEY, env = {}, args } = {}) {
     json = JSON.parse(lines[lines.length - 1]);
   } catch {}
   return { code: r.status, stdout: r.stdout, stderr: r.stderr, json };
+}
+
+// Farklı (ör. daha eski) gömülü sdlc-remote / setup sürümüyle yük üretir.
+function payloadWith({ remote = REMOTE_SRC, setupVersion = '1' } = {}) {
+  return setupPayload()
+    .replace(/^SDLC_REMOTE_B64='.*'$/m, `SDLC_REMOTE_B64='${b64(remote)}'`)
+    .replace(/^SDLC_SETUP_VERSION=1$/m, `SDLC_SETUP_VERSION=${setupVersion}`);
 }
 
 const read = (f) => fs.readFileSync(f, 'utf8');
@@ -131,6 +145,7 @@ test('setup: iki kez çalıştırma — tek include, sdlc-remote gömülü içer
   assert.ok(fs.statSync(h.acme).isDirectory());
   assert.equal(read(h.auth), `${KEY}\n`);
   assert.equal(fs.statSync(h.auth).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(path.dirname(h.auth)).mode & 0o777, 0o700);
 });
 
 test('setup: mevcut ports.tsv, nginx siteleri ve authorized_keys korunur; sdlc dışı siteler raporlanır', opts, () => {
@@ -154,12 +169,32 @@ test('setup: sudoers yalnız sdlc-remote\'un komutları; visudo başarısızsa d
   const r = runSetup(h);
   assert.equal(r.code, 0, r.stdout + r.stderr);
   const s = read(path.join(h.sudoers, 'sdlc'));
-  for (const c of ['nginx -t', 'systemctl reload nginx', `certbot certonly --webroot -w ${h.acme} -d * --non-interactive`, 'ufw status', 'ufw allow [0-9]*/tcp']) {
-    assert.ok(s.includes(c), `${c} yok:\n${s}`);
-  }
+  const m = /^deploy ALL=\(root\) NOPASSWD: (.+)$/m.exec(s);
+  assert.ok(m, `sudoers satırı yok:\n${s}`);
+  assert.deepEqual(m[1].split(', '), [
+    '/usr/sbin/nginx -t',
+    '/usr/bin/systemctl reload nginx',
+    `${h.sbin}/sdlc-certbot`,
+    '/usr/sbin/ufw status',
+    `${h.sbin}/sdlc-ufw-allow`,
+  ]);
+  assert.ok(!s.includes('*'), `sudoers joker içeriyor:\n${s}`);
   assert.ok(!s.includes('ALL=(ALL) ALL'));
-  assert.match(s, /^deploy ALL=\(root\) NOPASSWD: /m);
   assert.equal(fs.statSync(path.join(h.sudoers, 'sdlc')).mode & 0o777, 0o440);
+
+  // Sarmalayıcılar: 0755, alan adı/port doğrulaması.
+  for (const name of ['sdlc-certbot', 'sdlc-ufw-allow']) {
+    const f = path.join(h.sbin, name);
+    assert.ok(fs.existsSync(f), `${name} yok`);
+    assert.equal(fs.statSync(f).mode & 0o777, 0o755);
+    assert.ok(read(f).startsWith('#!'), `${name} betik değil`);
+  }
+  const badDomain = spawnSync(path.join(h.sbin, 'sdlc-certbot'), ['kotu alan'], { encoding: 'utf8' });
+  assert.equal(badDomain.status, 2);
+  assert.match(badDomain.stderr, /alan adı/i);
+  const badPort = spawnSync(path.join(h.sbin, 'sdlc-ufw-allow'), ['80'], { encoding: 'utf8' });
+  assert.equal(badPort.status, 2);
+  assert.match(badPort.stderr, /port/i);
 
   const bad = makeHost();
   const rb = runSetup(bad, { env: { SDLC_VISUDO: 'false' } });
@@ -191,6 +226,82 @@ test('setup: geçersiz anahtar / e-posta / eksik argüman → ok:false, anahtar 
   const m = runSetup(h, { args: ['--email', 'a@b.c'] });
   assert.equal(m.code, 1);
   assert.match(m.json.message, /Kullanım/);
+});
+
+// ---------------------------------------------------------------- dayanıklılık
+
+test('setup: stdin okuyan komut betiğin kalanını yemez; son JSON yine gelir', opts, () => {
+  const h = makeHost();
+  // Betiğin gövdesindeki ilk say satırından önce stdin okuyan bir komut ekle. main() sarmalı olmadan
+  // bu komut bash -s'in henüz ayrıştırmadığı satırları yutar ve betik yarıda kalır.
+  const payload = setupPayload().replace(
+    'say "İşletim sistemi: $OS"',
+    'head -n 1 > /dev/null || true\nsay "İşletim sistemi: $OS"',
+  );
+  assert.notEqual(payload, setupPayload(), 'test enjeksiyonu uygulanmadı');
+  const r = runSetup(h, { payload });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(r.json.ok, true);
+  assert.match(r.stdout, /^> plan: certbot register /m);
+});
+
+test('setup: Docker var ama compose yok → net hata, paketlere dokunulmaz', opts, () => {
+  const h = makeHost();
+  h.fake('docker', 'case "$*" in "compose version") exit 1 ;; *) exit 0 ;; esac');
+  const r = runSetup(h);
+  assert.equal(r.code, 1);
+  assert.equal(r.json.ok, false);
+  assert.match(r.json.message, /compose/i);
+  assert.match(r.json.message, /dokunulmad/);
+  assert.doesNotMatch(r.stdout, /docker-ce/);
+  assert.doesNotMatch(r.stdout, /apt-get .*docker/);
+});
+
+test('setup: zorlanan adım hatası son satırda {"ok":false,"step":…} üretir', opts, () => {
+  const h = makeHost();
+  const r = runSetup(h, { env: { SDLC_SETUP_FAIL_STEP: 'paketler' } });
+  assert.equal(r.code, 1);
+  assert.equal(r.json.ok, false);
+  assert.equal(r.json.step, 'paketler');
+  assert.match(r.json.message, /paketler.*adımında/);
+
+  // setup-version en sonda yazılır: anahtar adımında duran kurulum sürüm dosyası bırakmaz.
+  const h2 = makeHost();
+  const r2 = runSetup(h2, { env: { SDLC_SETUP_FAIL_STEP: 'anahtar' } });
+  assert.equal(r2.code, 1);
+  assert.equal(r2.json.step, 'anahtar');
+  assert.ok(!fs.existsSync(path.join(h2.root, '.sdlc', 'setup-version')), 'setup-version erken yazılmış');
+});
+
+test('setup: visudo yoksa sudo paketi planlanır (DRYRUN)', opts, () => {
+  const h = makeHost();
+  const r = runSetup(h, { env: { SDLC_VISUDO: path.join(h.bin, 'visudo-yok') } });
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /^> plan: apt-get install -y sudo$/m);
+});
+
+test("setup: daha eski eklenti sürümü sdlc-remote ve setup-version'ı düşürmez", opts, () => {
+  const h = makeHost();
+  const first = runSetup(h);
+  assert.equal(first.code, 0, first.stdout + first.stderr);
+  const remote = path.join(h.root, '.sdlc', 'bin', 'sdlc-remote');
+  const versionFile = path.join(h.root, '.sdlc', 'setup-version');
+  assert.equal(read(versionFile).trim(), '1');
+  fs.appendFileSync(remote, '# yeni sürüm işareti\n');
+  const oldRemote = REMOTE_SRC.replace('SDLC_REMOTE_VERSION=1', 'SDLC_REMOTE_VERSION=0');
+  const r = runSetup(h, { payload: payloadWith({ remote: oldRemote, setupVersion: '0' }) });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.deepEqual(r.json.skipped.sort(), ['sdlc-remote', 'setup-version']);
+  assert.match(read(remote), /# yeni sürüm işareti/);
+  assert.equal(read(versionFile).trim(), '1');
+});
+
+test('setup.sh: json_words glob genişletmez; chown -R yok', opts, () => {
+  const src = read(path.join(ROOT, 'server', 'setup.sh'));
+  const fn = /json_words\(\) \{(.|\n)*?\n\}/.exec(src);
+  assert.ok(fn, 'json_words bulunamadı');
+  assert.match(fn[0], /set -f/);
+  assert.doesNotMatch(src, /chown\s+-R/);
 });
 
 // ---------------------------------------------------------------- CLI
@@ -230,6 +341,25 @@ test('server setup (CLI): ok:false mesajı stderr + exit 1', opts, async () => {
     'server', ['setup', '--host', '1.2.3.4', '--email', 'a@b.c', '--key', 'k.pub']);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /Desteklenmeyen sunucu: CentOS Stream 9/);
+});
+
+test('server setup (CLI): adım + mesaj + son çıktı; bağlantı koparsa dropped gibi davranır', opts, async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-noproj-'));
+  fs.writeFileSync(path.join(cwd, 'k.pub'), `${KEY}\n`);
+  const f = fakes();
+  const result = JSON.stringify({ ok: false, step: 'sudoers', message: "Kurulum 'sudoers' adımında durdu (satır 42)." });
+  const r = await runSdlc(cwd, f, { FAKE_REMOTE_SETUP_RESULT: result, FAKE_REMOTE_SETUP_LINES: '> plan: apt-get update|> plan: sudo' },
+    'server', ['setup', '--host', '1.2.3.4', '--email', 'a@b.c', '--key', 'k.pub']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /sudoers/);
+  assert.match(r.stderr, /adımında durdu/);
+  assert.match(r.stderr, /> plan: sudo/);
+
+  const f2 = fakes();
+  const d = await runSdlc(cwd, f2, { FAKE_SSH_DROP_SETUP: '1' },
+    'server', ['setup', '--host', '1.2.3.4', '--email', 'a@b.c', '--key', 'k.pub']);
+  assert.equal(d.status, 1);
+  assert.match(d.stderr, /bağlantı.*koptu/i);
 });
 
 test('server setup (CLI): eksik/geçersiz argümanlar ve anahtar bulunamaması → exit 1, ssh çağrılmaz', opts, async () => {

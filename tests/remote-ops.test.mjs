@@ -369,3 +369,15 @@ test('add-key: geçersiz anahtar ok:false, dosyaya yazılmaz', opts, () => {
   assert.equal(two.json.ok, false);
   assert.ok(!fs.existsSync(auth) || fs.readFileSync(auth, 'utf8') === '');
 });
+
+test('add-key: var olan .ssh dizini 0755 olsa da 700 yapılır', opts, () => {
+  const srv = makeServer();
+  const dir = path.join(srv.base, 'home2', '.ssh');
+  const auth = path.join(dir, 'authorized_keys');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.chmodSync(dir, 0o755);
+  const r = runRemote(srv, ['add-key'], { input: 'ssh-ed25519 AAAA test@x\n', env: { SDLC_AUTH_KEYS: auth } });
+  assert.equal(r.code, 0, r.stdout);
+  assert.equal((fs.statSync(dir).mode & 0o777).toString(8), '700');
+  assert.equal((fs.statSync(auth).mode & 0o777).toString(8), '600');
+});

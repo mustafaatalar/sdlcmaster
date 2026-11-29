@@ -695,7 +695,7 @@ cmd_deploy() {
     else
       nginx_apply "$(conf_http_domain "$domain" "$P_INT")" || auto_rollback nginx "nginx yapılandırması geçersiz (nginx -t)."
       say "Sertifika alınıyor: $domain"
-      if sudo -n certbot certonly --webroot -w "$ACME_DIR" -d "$domain" --non-interactive 2>&1; then
+      if sudo -n /usr/local/sbin/sdlc-certbot "$domain" 2>&1; then
         : > "$ENV_DIR/.cert-$domain"
         cert="alındı"
         nginx_apply "$(conf_https_domain "$domain" "$P_INT")" || auto_rollback nginx "nginx yapılandırması geçersiz (nginx -t)."
@@ -711,7 +711,7 @@ cmd_deploy() {
     case "$ufw_state" in
       *"Status: active"*)
         say "Güvenlik duvarında $P_EXT/tcp açılıyor"
-        sudo -n ufw allow "$P_EXT/tcp" 2>&1 || true
+        sudo -n /usr/local/sbin/sdlc-ufw-allow "$P_EXT" 2>&1 || true
         ;;
     esac
     url="http://$(public_host):$P_EXT"
@@ -947,7 +947,9 @@ cmd_add_key() {
   kb=${key#* }
   kb=${kb%% *}
   dir=$(dirname "$auth")
-  if [ ! -d "$dir" ]; then mkdir -p "$dir" && chmod 700 "$dir"; fi
+  if [ ! -d "$dir" ]; then mkdir -p "$dir"; fi
+  # OpenSSH anahtarı kullanıcı olarak okur; dizin her durumda 700 olmalı.
+  chmod 700 "$dir"
   if [ ! -f "$auth" ]; then (umask 077 && : > "$auth"); fi
   if awk -v t="$kt" -v b="$kb" '{ for (i = 1; i < NF; i++) if ($i == t && $(i + 1) == b) f = 1 } END { exit !f }' "$auth"; then
     printf '{"ok":true,"added":false}\n'

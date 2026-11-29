@@ -395,7 +395,7 @@ test('domain + https, sertifika alınır: 443 ve yönlendirme', opts, () => {
   assert.equal(r.json.dns, 'ok');
   assert.equal(r.json.cert, 'alındı');
   const sudo = srv.sudoLogText();
-  assert.match(sudo, new RegExp(`certbot certonly --webroot -w ${srv.acme.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} -d ornek\\.com --non-interactive`));
+  assert.match(sudo, /\/usr\/local\/sbin\/sdlc-certbot ornek\.com/);
   const conf = fs.readFileSync(confPath(srv, 'deneme'), 'utf8');
   assert.match(conf, /listen 443 ssl;/);
   assert.match(conf, /server_name ornek\.com;/);
@@ -437,7 +437,7 @@ test('domain var, https yok: dış port, dns yok; ufw etkinse izin', opts, () =>
   assert.equal(r.json.dns, 'yok');
   assert.equal(r.json.cert, null);
   assert.equal(r.json.url, `http://${SERVER_IP}:${r.json.port}`);
-  assert.match(srv.sudoLogText(), new RegExp(`ufw allow ${r.json.port}/tcp`));
+  assert.match(srv.sudoLogText(), new RegExp(`/usr/local/sbin/sdlc-ufw-allow ${r.json.port}`));
 });
 
 test('ufw etkin değilse izin eklenmez', opts, () => {
