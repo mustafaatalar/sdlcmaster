@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SKILLS = ['sdlc', 'brd-analysis', 'cr-analysis', 'baseline-analysis', 'project-feedback', 'project-init', 'deploy', 'server-setup'];
+const SKILLS = ['sdlc', 'brd-analysis', 'cr-analysis', 'baseline-analysis', 'project-feedback', 'project-init', 'deploy', 'server-setup', 'ui-design'];
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const skill = (name) => read(`skills/${name}/SKILL.md`);
 
@@ -136,7 +136,7 @@ test('skill\'lerde anılan her sdlc.mjs alt komutu ve bayrağı CLI\'de var', ()
 });
 
 test('skill\'lerde alıntılanan hook mesajları hook kaynaklarında birebir var', () => {
-  const hooks = ['hooks/guard-commit.mjs', 'hooks/guard-edit.mjs', 'hooks/guard-remote.mjs', 'hooks/session-start.mjs', 'lib/cr.mjs'].map(read).join('\n');
+  const hooks = ['hooks/guard-commit.mjs', 'hooks/guard-edit.mjs', 'hooks/guard-remote.mjs', 'hooks/session-start.mjs', 'lib/cr.mjs', 'lib/design.mjs'].map(read).join('\n');
   for (const name of SKILLS) {
     for (const m of skill(name).matchAll(/^> "(.+)"$/gm)) {
       const fixed = m[1].split(/<NNN>|<PREFIX>/);
@@ -241,4 +241,47 @@ test('koruma kuralı: sunucuya elle bağlanma; deploy, durum, geri alma ve gizli
   }
   assert.ok(guard.includes('> "Bu projede sunucuya elle bağlanılmaz.'), 'guard-remote mesajı alıntılanmalı');
   assert.doesNotMatch(guard, /henüz kurulu değil/);
+});
+
+test('ui-design: dört kip, tasarım komutları, opened, Tutarsızlıklar ve kabul kriteri cümlesi', () => {
+  const md = skill('ui-design');
+  for (const s of [
+    'design-status', 'design-paths', 'design-open', 'design-approve', 'design-required', 'design-reopen',
+    'design-rule', 'opened', 'Tutarsızlıklar', 'Bu CR kod değiştirmez; otomatik kabul kriteri yoktur.',
+    'frontendCode', 'designApproval', 'Tasarım: mevcut ön yüz', 'Geri bildirim: <konu>', 'cr-analysis',
+    'Bu dosyayı tarayıcınızda açın', 'Bundan sonra bu projede şunu uygulayacağım: <kural>.',
+  ]) {
+    assert.ok(md.includes(s), `ui-design "${s}" içermeli`);
+  }
+  for (let k = 1; k <= 4; k++) assert.ok(md.includes(`Kip ${k}`), `ui-design Kip ${k}'i anlatmalı`);
+  // Kip 2: tek açık onayla önce approve, sonra design-approve; ardından Geliştirmede ve merge.
+  const kip2 = md.slice(md.indexOf('## Kip 2'), md.indexOf('## Kip 3'));
+  const ia = kip2.indexOf('sdlc.mjs" approve');
+  const ida = kip2.indexOf('sdlc.mjs" design-approve');
+  const iset = kip2.indexOf('set-status --status Geliştirmede');
+  const im = kip2.indexOf('sdlc.mjs" merge');
+  assert.ok(md.includes('## Kip 2') && ia !== -1 && ia < ida && ida < iset && iset < im, `Kip 2 sırası approve → design-approve → set-status → merge olmalı: ${[ia, ida, iset, im]}`);
+});
+
+test('sdlc: tasarım yönlendirmesi ve iki ön yüz kapısı mesajı birebir', async () => {
+  const md = skill('sdlc');
+  const { DESIGN_NOT_APPROVED_MSG, SCREEN_NOT_APPROVED_MSG } = await import('../lib/design.mjs');
+  for (const s of ['ui-design', `> "${DESIGN_NOT_APPROVED_MSG}"`, `> "${SCREEN_NOT_APPROVED_MSG}"`, 'design-paths', 'örnek sayfadaki ekranla karşılaştır']) {
+    assert.ok(md.includes(s), `sdlc "${s}" içermeli`);
+  }
+});
+
+test('cr-analysis: tasarım dosyalarını okur, özel ekranda design-required', () => {
+  const md = skill('cr-analysis');
+  for (const s of ['docs/design/tasarim.md', 'docs/design/kurallar.md', 'design-required', 'dashboard', 'Ekranlar ve tasarım']) {
+    assert.ok(md.includes(s), `cr-analysis "${s}" içermeli`);
+  }
+});
+
+test('project-feedback, project-init ve brd-analysis ui-design\'a yönlendirir', () => {
+  for (const name of ['project-feedback', 'project-init', 'brd-analysis']) {
+    assert.ok(skill(name).includes('ui-design'), `${name} "ui-design" içermeli`);
+  }
+  assert.ok(skill('brd-analysis').includes('Ürünün bir kullanıcı arayüzü vardır.'));
+  assert.ok(skill('project-init').includes('design-paths --set'));
 });

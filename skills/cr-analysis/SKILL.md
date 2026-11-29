@@ -32,6 +32,7 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
    - `docs/analysis/cr/` altında konusu veya etkilediği modüller bu istekle örtüşen her önceki CR
      (emin değilsen hepsini oku; `_SABLON.md` hariç),
    - `docs/sdlc/lessons.md` (projeye özel dersler; hepsine uy),
+   - `docs/design/tasarim.md` ve `docs/design/kurallar.md` (ön yüzün görünümü ve tasarım kuralları; hepsine uy),
    - mevcut durumu doğru anlatmak için ilgili kodu (yalnızca okuyarak).
 4. `docPath` dokümanının 11 bölümünün tamamını doldur; şablondaki yönlendirme cümlelerini kaldır:
    1. Özet ve iş ihtiyacı, 2. Paydaşlar, 3. Mevcut durum → hedef durum, 4. Kapsam ve kapsam dışı,
@@ -40,6 +41,12 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
    - `Durum: Taslak` satırına elle dokunma; durumu yalnızca SDLC aracı değiştirir.
    - Etki analizi (7): etkilenen süreç, modül, veri ve entegrasyonlar; ilişkili veya çakışan önceki CR'ları
      numarasıyla yaz (ör. "CR-012 ile aynı ekranı değiştiriyor"). Yoksa açıkça "İlişkili önceki CR yok." yaz.
+     Değişen veya yeni eklenen ön yüz ekranlarını da listele.
+   - Ekran tasarımı: istek örnek sayfası olmayan bir ekran türü getiriyorsa (rapor, dashboard, sihirbaz, takvim
+     vb.) veya kullanıcının görünümle ilgili özel bir isteği varsa dokümana "Ekranlar ve tasarım" notu ekle
+     (hangi ekran, neden yeni örnek gerekiyor) ve `node "<eklenti>/bin/sdlc.mjs" design-required` çalıştır.
+     Analiz onaylandıktan sonra, plandan önce bu ekranın örneği `ui-design` ile onaylatılır. Mevcut örneklere
+     benzeyen standart form, liste ve ayrıntı ekranlarında gerekmez.
    - Kabul kriterleri (8): her biri `AC-<NNN>-<NN>` kimlikli (NNN bu CR'ın numarası, NN 01'den artan),
      Given / When / Then biçiminde ve otomatik testle doğrulanabilir olmalı. "Hızlı", "kullanıcı dostu" gibi
      ölçülemeyen ifadeler yerine gözlenebilir sonuç yaz (ör. "Then fatura PDF olarak iner").
