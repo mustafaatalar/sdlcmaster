@@ -1,6 +1,6 @@
 # Plan 2 — Lokal Önizleme ve Dev Deploy Hattı — Tasarım
 
-Tarih: 2026-11-29 · Durum: Onay bekliyor · Ana tasarım: `2026-11-28-sdlc-master-design.md` (bu doküman 5.2 adım 6–9,
+Tarih: 2026-11-29 · Durum: Onaylandı (kullanıcı: "Onaylıyorum") · Ana tasarım: `2026-11-28-sdlc-master-design.md` (bu doküman 5.2 adım 6–9,
 5.6 `deploy`/`server-setup` ve 5.7'yi değiştirir; çakışmada bu doküman geçerlidir)
 
 ## 1. Amaç ve neden
