@@ -23,12 +23,19 @@ onaylanmadan ön yüz dosyalarına dokunulamaz; tasarım adımları her zaman pl
 
 ## Adımlar
 
-1. `node "<eklenti>/bin/sdlc.mjs" design-status` çalıştır ve kipi seç:
-   - Kullanıcı görünüm veya kullanım hakkında bir şey söylediyse → Kip 4.
-   - `cr.designApproval` `Bekliyor` → Kip 3.
+1. `node "<eklenti>/bin/sdlc.mjs" design-status` çalıştır. `frontendPaths` boş ama projede ön yüz dosyaları
+   görünüyorsa (eski sürümden yükseltilmiş proje) önce ayarı yaz: aktif bir CR veya BRD varsa onda, yoksa
+   Kip 2'nin açtığı tasarım CR'ında `node "<eklenti>/bin/sdlc.mjs" design-paths --set "<klasör>/"`; sonra
+   `design-status`'u yeniden çalıştır. Kipi bu sırayla seç (süren bir döngü varken gelen yorum o döngüde kalır):
+   - Aktif iş "Tasarım: mevcut ön yüz" CR'ı ise → Kip 2'ye kaldığı yerden devam et (onay ve sonrası dahil).
+   - `cr.designApproval` `Bekliyor` → Kip 3 (`design.exists` `false` ise önce Kip 2).
+   - `design.status` `Taslak` (yarım kalmış ya da yeniden açılmış tasarım) → düzeltme döngüsüne (4. adım) devam et.
+   - Kullanıcı görünüm veya kullanım hakkında bir şey söylediyse → Kip 4 (`design.exists` `false` ve
+     `frontendCode` `true` ise önce Kip 2).
    - `design.exists` `false` ve `frontendCode` `false` → Kip 1.
    - `design.exists` `false` ve `frontendCode` `true` → Kip 2.
-   - `design.status` `Taslak` (yarım kalmış ya da yeniden açılmış tasarım) → düzeltme döngüsüne (4. adım) devam et.
+   - Tasarım `Onaylandı`, bekleyen ekran ve geri bildirim yok → yapılacak bir şey yok; kullanıcıya tasarımın
+     onaylı olduğunu söyle ve `sdlc` skill'ine dön.
 2. Örnek sayfa kuralları (her kipte):
    - Tek bir `.html` dosyası; görünüm kuralları dosyanın içinde. Dış kaynak (CDN, font sunucusu) yok, böylece
      internetsiz de açılır ve yıllar sonra da aynı görünür.
@@ -54,9 +61,9 @@ onaylanmadan ön yüz dosyalarına dokunulamaz; tasarım adımları her zaman pl
 
 Tasarım yok ve henüz ön yüz kodu yok (tipik olarak BRD onaylanıp geliştirmeye geçildikten sonra).
 
-1. `frontendPaths` boşsa ön yüzün hangi klasörde olacağına karar ver, kullanıcıya sade dille söyle
-   (ör. "ekranların dosyaları `web/` klasöründe olacak") ve ayarı yaz:
-   `node "<eklenti>/bin/sdlc.mjs" design-paths --set "<klasör>/"`. Bu ayarı da commit et.
+1. `frontendPaths` boşsa ön yüzün hangi klasörde olacağına kendin karar ver ve ayarı yaz:
+   `node "<eklenti>/bin/sdlc.mjs" design-paths --set "<klasör>/"`. Bu ayarı da commit et. Kullanıcıya klasör
+   adı söyleme; yalnız "Ekranların dosyalarını ayrı bir yerde tutacağım" gibi sade bir cümle yeter.
 2. BRD'yi, `docs/sdlc/lessons.md`'yi ve varsa `docs/design/kurallar.md`'yi oku.
 3. Görünümle ilgili kısa sorular sor, her mesajda tek soru: beğendiği veya örnek aldığı bir site ya da
    uygulama; kurum renkleri ve logo; ağırlıklı cihaz (masaüstü mü, telefon mu); yoğun bilgi mi, sade mi.
@@ -64,6 +71,8 @@ Tasarım yok ve henüz ön yüz kodu yok (tipik olarak BRD onaylanıp geliştirm
 4. BRD'nin en temsilî ekranını seç (ör. ana liste ve ayrıntı ekranı) ve hangisinin örnek olacağını söyle.
 5. `docs/design/tasarim.md` (şablondaki bölümlerle; durum satırlarına dokunma) ve
    `docs/design/ornekler/<ad>.html` dosyalarını yaz; örneği `tasarim.md`'nin örnek sayfalar listesine ekle.
+   Şablondaki "Bu projede henüz tasarım yok; ..." cümlesini ve yönlendirme cümlelerini kaldır; o cümle
+   kalırsa tasarım yok sayılır ve onaylanamaz.
 6. Örneği aç ve söyle: "Tarayıcınızda örnek sayfayı açtım; düğmelere ve menüye tıklayabilirsiniz. Neyi
    değiştirelim?" Sonra düzeltme döngüsü ve onay (4. ve 5. adım).
 
@@ -71,19 +80,24 @@ Tasarım yok ve henüz ön yüz kodu yok (tipik olarak BRD onaylanıp geliştirm
 
 Ön yüz kodu var ama tasarım yok. Ayrı, yalnız doküman içeren bir CR'da yapılır ve hemen ana sürüme alınır.
 
-1. `node "<eklenti>/bin/sdlc.mjs" new-cr --title "Tasarım: mevcut ön yüz"` çalıştır.
+1. `node "<eklenti>/bin/sdlc.mjs" status` ile şu an bir CR veya BRD'de olup olmadığını ve branch adını not et
+   (yarım işi önce commit et). Sonra `node "<eklenti>/bin/sdlc.mjs" new-cr --title "Tasarım: mevcut ön yüz"`.
 2. Ön yüz kodunu yalnız okuyarak incele: renk ve yazı değerleri (stil ve tema dosyaları, Tailwind ayarı vb.),
    bileşenler, sayfa iskeleti, tekrar eden davranışlar (onay pencereleri, mesajlar, tarih biçimi).
-3. `tasarim.md`'yi yaz (kaynak: mevcut koddan çıkarıldı). Gözlenen tutarlı davranışları `design-rule` ile
+3. `tasarim.md`'yi yaz (kaynak: mevcut koddan çıkarıldı); şablondaki "Bu projede henüz tasarım yok; ..."
+   cümlesini ve yönlendirme cümlelerini kaldır (kalırsa tasarım yok sayılır ve onaylanamaz). Gözlenen tutarlı davranışları `design-rule` ile
    `kurallar.md`'ye yaz. Tutarsızlıkları düzeltme; `tasarim.md`'de "Tutarsızlıklar" alt başlığında listele.
 4. İsteğe bağlı: mevcut ekranlardan birini yansıtan bir örnek sayfa yaz; kullanıcıya özet için faydalıdır.
 5. CR dokümanına kısaca bu tasarım çıkarmasını yaz; kabul kriteri bölümüne
    "Bu CR kod değiştirmez; otomatik kabul kriteri yoktur." yaz. Commit et, origin varsa push et.
-6. Kullanıcıya sade bir özet sun (renkler, yazılar, ekran düzeni, bulunan tutarsızlıklar) ve açık onay iste.
-   Tek bir açık onayla önce `node "<eklenti>/bin/sdlc.mjs" approve`, sonra
+6. Kullanıcıya sade bir özet sun (renkler, yazılar, ekran düzeni, bulunan tutarsızlıklar) ve "Tasarımı
+   onaylıyor musunuz?" diye sor; onay kuralı 5. adımdakiyle aynıdır. Tek bir açık onayla önce `node "<eklenti>/bin/sdlc.mjs" approve`, sonra
    `node "<eklenti>/bin/sdlc.mjs" design-approve` çalıştır.
 7. `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede`, commit, push, ardından
-   `node "<eklenti>/bin/sdlc.mjs" merge`. Sonra kullanıcının asıl isteğine `cr-analysis` ile dön.
+   `node "<eklenti>/bin/sdlc.mjs" merge`.
+8. Dönüş: 1. adımda bir CR veya BRD'deysen yeni CR açma; `git checkout <o branch>` ile ona dön,
+   `git merge main` ile tasarım dosyalarını al, origin varsa push et ve o işe kaldığı yerden devam et.
+   Önceden açık bir iş yoksa kullanıcının asıl isteğine `cr-analysis` ile başla.
 
 ## Kip 3: CR'da yeni ekranın örneği
 
@@ -106,8 +120,11 @@ kafa karıştırıyor").
    `node "<eklenti>/bin/sdlc.mjs" new-cr --title "Geri bildirim: <konu>"` aç; bir CR'daysan o CR'da kal.
 2. `tasarim.md`'yi güncelle, geri bildirim geçmişine satır ekle; genellenebiliyorsa `design-rule` ile kural
    ekle; etkilenen örnek sayfaları da güncelle. Commit et, origin varsa push et.
-3. Değişiklik mevcut ön yüz kodunda da uygulanacaksa bu bir kod değişikliğidir: CR'ın analiz ve onay
-   akışıyla yapılır (`cr-analysis`). Yalnız doküman değiştiyse ayrı açılan CR'ı `project-feedback`'teki gibi
+3. Değişiklik mevcut ön yüz kodunda da uygulanacaksa (`project-feedback` 1. adımdaki gibi): bulunduğun CR
+   onaylıysa (`Onaylandı`, `Geliştirmede`, `Önizlemede`) ve değişiklik onun kapsamındaysa kodu bu CR'da
+   değiştir ve testleri çalıştır. Değilse kod değişikliği analiz ve onay ister: 1. adımda açtığın geri
+   bildirim CR'ının analizini `cr-analysis` 3–7. adımlarıyla yaz; bulunduğun CR'ın kapsamı dışındaysa yeni
+   bir CR'ı `cr-analysis` ile aç. Yalnız doküman değiştiyse ayrı açılan CR'ı `project-feedback`'teki gibi
    onaylatıp ana sürüme al.
 4. Kullanıcıya söyle: "Bundan sonra bu projede şunu uygulayacağım: <kural>."
 

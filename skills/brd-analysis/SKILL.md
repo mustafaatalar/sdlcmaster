@@ -82,7 +82,10 @@ Sıra her zaman aynıdır (`sdlc` skill'iyle birebir): onay → `Geliştirmede` 
 2. BRD dokümanını ve INDEX'i commit et (ör. `docs: BRD-<NNN> onaylandı`), origin varsa
    `git push -u origin <branch>` ile gönder.
 3. Kullanıcıya analizin onaylandığını ve geliştirmeye geçildiğini söyle.
-4. `superpowers:writing-plans` ile plan yaz ve `sdlc` skill'indeki akışla devam et (TDD; her
+4. Plandan önce tasarım: BRD'nin Kısıtlar bölümünde "Ürünün bir kullanıcı arayüzü vardır." yazıyorsa ve
+   `node "<eklenti>/bin/sdlc.mjs" design-status` çıktısında `design.status` `Onaylandı` değilse önce
+   `ui-design` (Kip 1) ile tasarımı onaylat.
+5. `superpowers:writing-plans` ile plan yaz ve `sdlc` skill'indeki akışla devam et (TDD; her
    `AC-<NNN>-<NN>` kimliği en az bir testte geçmeli).
 
 ## Birleştirmeden sonra

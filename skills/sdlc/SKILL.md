@@ -5,12 +5,15 @@ description: "SDLC projesinde her yeni iş isteğinde İLK kullanılacak giriş 
 
 # SDLC giriş
 
-Bu skill her yeni iş, değişiklik talebi veya "nerede kaldık" sorusunda ilk çalışır. Kullanıcıya nerede olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstorming` yerine bu akış kullanılır.
+Bu skill her yeni iş, değişiklik talebi veya "nerede kaldık" sorusunda ilk çalışır. Kullanıcıya nerede
+olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstorming` yerine bu akış kullanılır.
 
 ## İletişim kuralı
 
-- Kullanıcıyla tüm iletişim sade Türkçe. Kullanıcı yazılımcı olmayabilir: git, branch, commit, push, merge, CLI, JSON, hook gibi terimleri kullanma (kullanıcı teknik biri olduğunu gösterirse kullanabilirsin).
-- Teknik işleri kendin yap; kullanıcıya yalnızca sonucu ve ondan beklenen kararı söyle (ör. "Analiz hazır, onaylıyor musunuz?").
+- Kullanıcıyla tüm iletişim sade Türkçe. Kullanıcı yazılımcı olmayabilir: git, branch, commit, push, merge,
+  CLI, JSON, hook gibi terimleri kullanma (kullanıcı teknik biri olduğunu gösterirse kullanabilirsin).
+- Teknik işleri kendin yap; kullanıcıya yalnızca sonucu ve ondan beklenen kararı söyle
+  (ör. "Analiz hazır, onaylıyor musunuz?").
 
 ## SDLC aracı
 
@@ -39,8 +42,13 @@ Bu skill her yeni iş, değişiklik talebi veya "nerede kaldık" sorusunda ilk �
        yok, mevcut koddan çıkarayım mı?" diye sor; evet → `baseline-analysis`. Bu adım yapılmadan yeni CR
        açılamaz. Kullanıcı istemezse yeni değişikliklerin ancak bu doküman yazıldıktan sonra başlayabileceğini
        sade dille söyle ve bir sonraki istekte yeniden öner.
-   - Aksi halde → `cr-analysis`. İstek ekranlara (ön yüze) dokunuyorsa önce `node "<eklenti>/bin/sdlc.mjs" design-status` çalıştır: `frontendCode` `true` ve `design.exists` `false` ise önce `ui-design` Kip 2 (ayrı tasarım CR'ı, hemen ana sürüme alınır), sonra `cr-analysis`.
-   - `frontendPaths` boş ama projede ön yüz dosyaları görünüyorsa (eski sürümden yükseltilmiş proje), kullanıcıya bu klasörleri ekran klasörü olarak işaretlemeyi öner; kabul ederse bir CR'da `node "<eklenti>/bin/sdlc.mjs" design-paths --set "<klasör>/"` çalıştır.
+   - `frontendPaths` boş ama projede ön yüz dosyaları görünüyorsa (eski sürümden yükseltilmiş proje), kullanıcıya
+     ekranların kodunu bulduğunu ve bundan sonra ekran değişikliklerinin onaylı tasarıma bakacağını sade dille
+     söyle. Kabul ederse ayar Kip 2'nin açtığı "Tasarım: mevcut ön yüz" CR'ında yazılır
+     (`node "<eklenti>/bin/sdlc.mjs" design-paths --set "<klasör>/"`; `ui-design` bunu ilk adımda yapar).
+   - Aksi halde → `cr-analysis`. İstek ekranlara (ön yüze) dokunuyorsa önce
+     `node "<eklenti>/bin/sdlc.mjs" design-status` çalıştır: `frontendCode` `true` ve `design.exists` `false`
+     ise önce `ui-design` Kip 2 (ayrı tasarım CR'ı, hemen ana sürüme alınır), sonra `cr-analysis`.
 3. Aktif bir işte yarım iş varsa önce onu ne yapacağını sor (bitirelim mi, kenara mı koyalım). Yeni bir iş
    açmak için çalışma klasöründe kaydedilmemiş değişiklik olmamalı.
 4. Aktif işin durumuna göre (`cr/` ve `brd/` branch'lerinde aynı; sıra her zaman: onay → `Geliştirmede` →
@@ -49,11 +57,17 @@ Bu skill her yeni iş, değişiklik talebi veya "nerede kaldık" sorusunda ilk �
    - `Taslak` → analiz skill'inin onay döngüsüne devam et. Onay olmadan kod yazma.
    - `Onaylandı` → `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede` çalıştır, analiz dokümanını
      ve INDEX'i commit et, origin varsa `git push -u origin <branch>` ile gönder. Tasarım adımı gerekiyorsa
-     (aşağıda) önce onu bitir. Sonra `superpowers:writing-plans` ile planı yaz; plan dosyasını (`docs/superpowers/plans/` altında) ayrıca
+     (aşağıda) önce onu bitir. Sonra `superpowers:writing-plans` ile planı yaz; plan dosyasını
+     (`docs/superpowers/plans/` altında) ayrıca
      commit et ve push et. Ardından planı TDD ile uygula (`superpowers:test-driven-development`, uygunsa
      `superpowers:subagent-driven-development`).
-   - Tasarım adımı (her zaman plandan önce; `ui-design`): BRD'de "Ürünün bir kullanıcı arayüzü vardır." yazıyor ve `design.status` `Onaylandı` değilse Kip 1; CR'da `design-status` çıktısındaki `cr.designApproval` `Bekliyor` ise Kip 3. Ön yüz işi olan planda `docs/design/tasarim.md`, `docs/design/kurallar.md` ve ilgili örnek sayfa referans gösterilir ve kontrol listesine "örnek sayfadaki ekranla karşılaştır" adımı konur.
-   - `Geliştirmede` (ör. yeni bir oturumda kalınan yerden devam) → `docs/superpowers/plans/` altında bu işin
+   - Tasarım adımı (her zaman plandan önce; `ui-design`): BRD'de "Ürünün bir kullanıcı arayüzü vardır."
+     yazıyor ve `design.status` `Onaylandı` değilse Kip 1; CR'da `design-status` çıktısındaki
+     `cr.designApproval` `Bekliyor` ise Kip 3. Ön yüz işi olan planda `docs/design/tasarim.md`,
+     `docs/design/kurallar.md` ve ilgili örnek sayfa referans gösterilir ve kontrol listesine
+     "örnek sayfadaki ekranla karşılaştır" adımı konur.
+   - `Geliştirmede` (ör. yeni bir oturumda kalınan yerden devam) → önce yukarıdaki tasarım adımının
+     koşullarına bak; gerekiyorsa `ui-design` ile bitir. Sonra `docs/superpowers/plans/` altında bu işin
      planını bul (yoksa `superpowers:writing-plans` ile yaz ve commit et), tamamlanmış adımları ve son
      commit'leri kontrol et, kalan adımlarla TDD'ye devam et. Kullanıcıya nerede kaldığını sade dille söyle.
    - `Önizlemede` → önizleme yapıldı ve kullanıcı deniyor. Kullanıcının açık onayını bekle; onay gelince
@@ -71,7 +85,8 @@ Bu skill her yeni iş, değişiklik talebi veya "nerede kaldık" sorusunda ilk �
      gönder. Birleştirme yalnızca çalışma klasörü temizken yapılabilir.
    - Kullanıcıya sade Türkçe rapor ver: ne yapıldı, hangi kabul kriterleri testle doğrulandı, sonuç.
    - "Bilgisayarında açayım mı?" diye sor (önizleme önerilir, zorunlu değildir). İsterse `deploy` skill'ine
-     geç ve önizlemeyi çalıştır; istemezse doğrudan birleştirmeye geçilebilir. Ekranlar değiştiyse önizlemede "Ekran örnek sayfayla aynı mı?" diye sor.
+     geç ve önizlemeyi çalıştır; istemezse doğrudan birleştirmeye geçilebilir.
+     Ekranlar değiştiyse önizlemede "Ekran örnek sayfayla aynı mı?" diye sor.
 6. Analiz onaylı ve geliştirme bitmişken kullanıcı açıkça "onaylıyorum", "birleştir" veya "deploy et" derse:
    `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır. "Tamam", "olur" gibi belirsiz cevaplarda "Ana sürüme
    birleştireyim mi?" diye açıkça sor; onayı kendin çıkarma. Komut ana sürümü günceller, birleştirir, testleri
@@ -90,7 +105,9 @@ Bu skill her yeni iş, değişiklik talebi veya "nerede kaldık" sorusunda ilk �
 
 ## Koruma kuralları (hook'lar)
 
-Eklentinin kuralları otomatik uygulanır; engellendiğinde nedeni kullanıcıya sade Türkçe anlat ve kuralı aşmaya çalışma. Asla dosyaları Bash yönlendirmesi, `sed`, `tee` vb. ile değiştirerek düzenleme engelini atlatma; test kapısını atlatacak bayrak veya ortam değişkeni arama; main üzerinde elle commit/merge yapma.
+Eklentinin kuralları otomatik uygulanır; engellendiğinde nedeni kullanıcıya sade Türkçe anlat ve kuralı
+aşmaya çalışma. Asla dosyaları Bash yönlendirmesi, `sed`, `tee` vb. ile değiştirerek düzenleme engelini
+atlatma; test kapısını atlatacak bayrak veya ortam değişkeni arama; main üzerinde elle commit/merge yapma.
 
 Sunucuya elle bağlanma; deploy, durum, geri alma ve gizli değerler yalnız `sdlc` komutlarıyla. Kullanıcı "deploy et", "yayına al", "sunucuya koy" gibi bir şey istediğinde `deploy` skill'ine geç ve hiçbir sunucuya, panele, hosting'e veya bulut aracına hiçbir yolla bağlanma (ssh, scp, rsync, `docker -H` / `DOCKER_HOST` / `docker context`, deploy remote'una `git push`, ftp veya curl ile yükleme, bulut CLI'leri). Sunucuya elle bağlanma bir hook ile de engellenir.
 
@@ -116,4 +133,5 @@ Karşılaşabileceğin engeller:
 
 ## Kullanıcı bir hatayı söylerse
 
-Kullanıcı analizde veya testte bir yanlışlık söylerse `project-feedback` skill'ini kullan. Görünüm veya kullanım hakkında bir şey söylerse ("düğmeler çok küçük", "bu menü kafa karıştırıyor") `ui-design` skill'ini kullan.
+Kullanıcı analizde veya testte bir yanlışlık söylerse `project-feedback` skill'ini kullan. Görünüm veya kullanım
+hakkında bir şey söylerse ("düğmeler çok küçük", "bu menü kafa karıştırıyor") `ui-design` skill'ini kullan.

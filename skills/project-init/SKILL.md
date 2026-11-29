@@ -74,9 +74,11 @@ description: "Bir projeyi ekip SDLC sürecine hazırlar: gerekirse sürüm takib
    - Testler başarısızsa ve kullanıcı 6. adımda düzeltmeyi onayladıysa testleri burada düzelt.
    - Sunucu adresi verildiyse `.sdlc/config.json` içindeki `deploy.host` alanına yaz; verilmediyse `null`
      bırak. Hazır bir IP varsayma.
-   - Ön yüz klasörlerini tespit et (ekran dosyalarının bulunduğu klasörler, ör. `web/`, `src/pages/`,
-     `frontend/`). Varsa kullanıcıya sade dille onaylat ("Ekranların dosyaları şu klasörlerde görünüyor,
-     doğru mu?") ve `node "<eklenti>/bin/sdlc.mjs" design-paths --set "<klasör>/,<klasör>/"` çalıştır.
+   - Ön yüz klasörlerini kendin tespit et (ekran dosyalarının bulunduğu klasörler, ör. `web/`, `src/pages/`,
+     `frontend/`). Varsa kullanıcıdan klasör adı doğrulamasını isteme; bulduğunu sade dille söyle ve
+     varsayılan olarak öner ("Uygulamanın ekranlarının kodunu buldum; bundan sonra ekranlara yapılan
+     değişiklikler önce onaylı tasarıma bakacak. Böyle ayarlayayım mı?"). Kullanıcı itiraz etmezse
+     `node "<eklenti>/bin/sdlc.mjs" design-paths --set "<klasör>/,<klasör>/"` çalıştır.
    Bu değişiklikleri commit et (testler otomatik çalışır), origin varsa push et.
 9. Oluşanları sade dille anlat: `.sdlc/config.json` (proje ayarları ve test komutu), `CLAUDE.md` (her
    oturumda Claude'a verilen kurallar), `docs/analysis/` (iş analizleri dizini, sistemin bugünkü

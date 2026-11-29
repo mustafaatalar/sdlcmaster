@@ -20,7 +20,10 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
 ## Adımlar
 
 1. İsteği anla. Eksik bilgi varsa kısa, tek seferde birkaç soru sor. Kısa bir başlık belirle.
-2. `node "<eklenti>/bin/sdlc.mjs" new-cr --title "<başlık>"` çalıştır. Çıktıda `number` (NNN), `branch` ve
+2. İstek ekranlara (ön yüze) dokunuyorsa önce `node "<eklenti>/bin/sdlc.mjs" design-status` çalıştır:
+   `frontendCode` `true` ve `design.exists` `false` ise önce `ui-design` (Kip 2: mevcut ön yüzden tasarım
+   çıkarma) ile tasarımı onaylatıp ana sürüme al, sonra bu adıma dön.
+   `node "<eklenti>/bin/sdlc.mjs" new-cr --title "<başlık>"` çalıştır. Çıktıda `number` (NNN), `branch` ve
    `docPath` gelir. Kaydedilmemiş değişiklik hatası gelirse kullanıcıya sor; onun onayıyla bunları ya mevcut
    CR branch'inde commit et ya da `git stash` ile kenara koy. main üzerinde asla commit etme.
    "Bu projede henüz iş analizi yok" hatası gelirse bunu aşmaya çalışma: `sdlc` skill'ine dön; yeni ürün ise
@@ -85,5 +88,7 @@ Sıra her zaman aynıdır (`sdlc` skill'iyle birebir): onay → `Geliştirmede` 
 2. CR dokümanını ve INDEX'i commit et (ör. `docs: CR-<NNN> onaylandı`), origin varsa
    `git push -u origin <branch>` ile gönder.
 3. Kullanıcıya analizin onaylandığını ve geliştirmeye geçildiğini söyle.
-4. `superpowers:writing-plans` ile plan yaz ve `sdlc` skill'indeki akışla devam et (TDD; her
+4. Plandan önce tasarım: `node "<eklenti>/bin/sdlc.mjs" design-status` çıktısında `cr.designApproval`
+   `Bekliyor` ise önce `ui-design` (Kip 3) ile yeni ekranın örneğini onaylat.
+5. `superpowers:writing-plans` ile plan yaz ve `sdlc` skill'indeki akışla devam et (TDD; her
    `AC-<NNN>-<NN>` kimliği en az bir testte geçmeli).

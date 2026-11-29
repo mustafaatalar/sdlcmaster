@@ -54,7 +54,7 @@ for (const name of SKILLS) {
     assert.equal(fm.name, name);
     assert.ok((fm.description ?? '').length >= 40, 'description en az 40 karakter olmalı');
     const lines = md.split(/\r?\n/).length;
-    assert.ok(lines >= 40 && lines <= 120, `${name} odaklı kalmalı (${lines} satır)`);
+    assert.ok(lines >= 40 && lines <= 160, `${name} odaklı kalmalı (${lines} satır)`);
   });
 
   test(`${name}: sade Türkçe iletişim kuralı ve CLI sözleşmesi`, () => {
@@ -284,4 +284,33 @@ test('project-feedback, project-init ve brd-analysis ui-design\'a yönlendirir',
   }
   assert.ok(skill('brd-analysis').includes('Ürünün bir kullanıcı arayüzü vardır.'));
   assert.ok(skill('project-init').includes('design-paths --set'));
+});
+
+test('tasarım her zaman plandan önce: cr-analysis, brd-analysis ve sdlc devam rotası ui-design\'a bakar', () => {
+  for (const [name, kip] of [['cr-analysis', 'Kip 3'], ['brd-analysis', 'Kip 1']]) {
+    const md = skill(name);
+    const gecis = md.slice(md.indexOf('## Geliştirmeye geçiş'));
+    const iu = gecis.indexOf('ui-design');
+    assert.ok(iu !== -1 && gecis.includes(kip) && iu < gecis.indexOf('superpowers:writing-plans'), `${name}: geçişte plandan önce ui-design (${kip})`);
+  }
+  const cr = skill('cr-analysis');
+  assert.ok(cr.indexOf('design-status') < cr.indexOf('sdlc.mjs" new-cr'), 'cr-analysis new-cr öncesi design-status bakmalı');
+  const sdlcMd = skill('sdlc');
+  const dev = sdlcMd.slice(sdlcMd.indexOf('   - `Geliştirmede` (ör.'));
+  assert.ok(dev.indexOf('ui-design') !== -1 && dev.indexOf('ui-design') < dev.indexOf('docs/superpowers/plans/'), 'Geliştirmede rotası önce tasarıma bakmalı');
+  assert.ok(sdlcMd.indexOf('`frontendPaths` boş') < sdlcMd.indexOf('   - Aksi halde → `cr-analysis`'), 'yükseltme önerisi yönlendirmeden önce gelmeli');
+});
+
+test('ui-design: Kip 2 mevcut işe git merge main ile döner; şablon cümlesi kaldırılır; döngü Kip 4\'ten önce', () => {
+  const md = skill('ui-design');
+  const kip2 = md.slice(md.indexOf('## Kip 2'), md.indexOf('## Kip 3'));
+  for (const s of ['git merge main', 'git checkout <o branch>', 'Tasarımı\n   onaylıyor musunuz?', 'Bu projede henüz tasarım yok']) {
+    assert.ok(kip2.includes(s), `Kip 2 "${s}" içermeli`);
+  }
+  assert.ok(md.slice(md.indexOf('## Kip 1'), md.indexOf('## Kip 2')).includes('Bu projede henüz tasarım yok'));
+  const secim = md.slice(md.indexOf('## Adımlar'), md.indexOf('2. Örnek sayfa'));
+  assert.ok(secim.indexOf('`Taslak`') < secim.indexOf('Kip 4') && secim.indexOf('`Bekliyor`') < secim.indexOf('Kip 4'), 'süren döngü Kip 4\'ten önce');
+  assert.ok(secim.includes('yapılacak bir şey yok') && secim.includes('design-paths --set'));
+  const kip4 = md.slice(md.indexOf('## Kip 4'));
+  assert.ok(kip4.includes('bu CR\'da') && kip4.includes('testleri çalıştır'), 'Kip 4 onaylı CR\'da kodu orada değiştirir');
 });
