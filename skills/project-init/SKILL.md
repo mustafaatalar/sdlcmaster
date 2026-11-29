@@ -36,7 +36,11 @@ description: "Bir projeyi ekip SDLC sürecine hazırlar: gerekirse sürüm takib
      (GitHub, GitLab, Azure DevOps ayarlarından) yapması gerektiğini, eski `master`'ın orada kalabileceğini
      sade dille söyle. Onay vermezse dur; bu süreç ana sürüm adı olarak main bekler.
    - Başka bir branch'teysen önce `git checkout main` ile ana sürüme geç.
-5. Proje adını ve alan adını (domain) sor. Alan adı henüz yoksa boş bırakılabilir.
+5. Proje adını, alan adını (domain) ve ekibin sunucusunun adresini (`deploy.host`) sor. Alan adı ve sunucu
+   adresi henüz yoksa boş bırakılabilir; ancak deploy için sunucu adresi gerekir.
+   - Alan adı verilirse DNS'te bir A kaydının sunucunun IP adresini göstermesi gerektiğini sade dille anlat;
+     kaydı kullanıcı alan adını aldığı yerden ekler. Kayıt yoksa ilk deploy'un IP:port ile açılacağını söyle.
+   - Sunucu adresini hazır bir IP varsayarak yazma; yalnız kullanıcının verdiği adresi kullan.
 6. Kurulumdan ÖNCE gerçek test komutunu belirle:
    - `package.json` içinde `scripts.test` gerçek bir test çalıştırıyorsa → `npm test` (npm'in varsayılan
      "no test specified" satırı test sayılmaz).
@@ -68,11 +72,15 @@ description: "Bir projeyi ekip SDLC sürecine hazırlar: gerekirse sürüm takib
    - Hiç test yoksa kullanıcı onayıyla en küçük test altyapısını ve geçen tek bir örnek testi ekle; aksi
      halde ana sürüme alma testlerde takılır.
    - Testler başarısızsa ve kullanıcı 6. adımda düzeltmeyi onayladıysa testleri burada düzelt.
+   - Sunucu adresi verildiyse `.sdlc/config.json` içindeki `deploy.host` alanına yaz; verilmediyse `null`
+     bırak. Hazır bir IP varsayma.
    Bu değişiklikleri commit et (testler otomatik çalışır), origin varsa push et.
 9. Oluşanları sade dille anlat: `.sdlc/config.json` (proje ayarları ve test komutu), `CLAUDE.md` (her
    oturumda Claude'a verilen kurallar), `docs/analysis/` (iş analizleri dizini, sistemin bugünkü
-   halini anlatan dokümanlar, BRD ve CR şablonları), `docs/sdlc/lessons.md` (projeye özel dersler). `skipped`
-   içindeki dosyalara dokunulmadığını söyle.
+   halini anlatan dokümanlar, BRD ve CR şablonları), `docs/sdlc/lessons.md` (projeye özel dersler).
+   `.gitignore` içine `.sdlc/secrets.env` (gizli değerler) ve `.sdlc/*.override.yml` (önizleme dosyası)
+   satırlarının eklendiğini, bu dosyaların sürüm takibine girmeyeceğini söyle. `skipped` içindeki dosyalara
+   dokunulmadığını söyle.
 10. "Bu kurulumu ana sürüme alayım mı?" diye sor. Kullanıcı açıkça onaylarsa ("onaylıyorum", "evet, al")
     `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır ve sonucu söyle. "Tamam", "olur" gibi belirsiz
     cevaplarda tekrar açıkça sor; onayı kendin çıkarma.

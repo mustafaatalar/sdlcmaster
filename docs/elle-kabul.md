@@ -67,3 +67,59 @@ Sonuç: Bekliyor (Windows)
 
 Sonuç: Bekliyor (macOS)
 Sonuç: Bekliyor (Windows)
+
+## Senaryo 7: Sunucu kurulumu
+
+- Claude'a yazın: `Sunucuyu SDLC deploy için hazırla. Sunucu adresi <sunucu-adresi>, e-posta <e-posta>.`
+- Beklenen görünür sonuç: Claude root SSH anahtar erişimini kullanıcının kendisinin nasıl açacağını anlatır ve şifre istemez. `sdlc server setup` komutunu çalıştırır; raporu sade dille aktarır: kurulan bileşenler, sunucuda dinlenen portlar, nginx'teki sdlc dışı siteler ve çalışan container'lar. Örneğin 9100 portundaki eski elle kurulumu söyler, kaldırma kararının ve işleminin kullanıcıda olduğunu belirtir; hiçbir şeyi silmez. Sonunda root girişinin kapatılmasını önerir.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
+
+## Senaryo 8: Domainsiz ilk deploy (IP:port)
+
+- Projede `.sdlc/config.json` içinde `deploy.host` ve `acceptanceCommand` tanımlı, domain yok. Claude'a yazın: `Deploy et.`
+- Beklenen görünür sonuç: Claude gerekirse önce birleştirir, sonra `sdlc deploy` komutunu arka planda çalıştırır. Bitince adresi `http://<sunucu-ip>:<dış-port>` olarak, yayına çıkan sürümü, geçen kabul testlerini ve DNS/sertifika durumunu (domain yok, HTTP) sade dille raporlar. Yayındaki sürümün `/__sdlc/release` bilgisi deploy edilen commit ile aynıdır; birleştirilen işlerin durumu `Canlıda (dev)` olur.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
+
+## Senaryo 9: Domain + HTTPS
+
+- Domain, DNS'te sunucunun IP adresini gösteren bir A kaydıyla tanımlı. Claude'a yazın: `Deploy et.`
+- Beklenen görünür sonuç: Deploy sonunda adres `https://<domain>` olur; sertifika alınır ve rapor sertifika durumunu söyler. Yenileme certbot'un kendi zamanlayıcısına bırakılır. Domain DNS'i henüz sunucuyu göstermiyorsa deploy başarısız sayılmaz; adres `http://<sunucu-ip>:<dış-port>` olarak raporlanır ve DNS durumu söylenir.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
+
+## Senaryo 10: Başarısız sağlık kontrolünde veritabanıyla geri dönüş
+
+- Uygulamanın açılışını bozan bir değişiklik yapın ve `Deploy et.` deyin.
+- Beklenen görünür sonuç: Sunucuda yeni sürüm sağlıklı açılmazsa deploy otomatik geri döner; uygulama ve veritabanı birlikte önceki yedeğe döner. Claude hangi adımda durduğunu, geri dönüş yapıldığını, çalışan sürümü ve deploy ile geri dönüş arasında girilen verilerin kaybolmuş olabileceğini sade dille söyler. İş kalemlerinin durumu değişmez.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
+
+## Senaryo 11: Elle `--rollback` ve `--with-db`
+
+- Claude'a yazın: `Canlıda hangi sürüm var?` Ardından `Önceki sürüme geri al.`
+- Beklenen görünür sonuç: Claude `sdlc deploy --status` ile çalışan sürümü söyler ve `sdlc deploy --rollback` ile varsayılan olarak yalnız uygulamayı geri alır. Sonra `Veritabanını da geri al.` denirse önce `sdlc deploy --backup-info` çalıştırır, yedeğin tarihini ve o tarihten sonra girilen verilerin silineceğini söyleyip açık onay ister; onay olmadan `--with-db` kullanmaz. Onay verilirse `sdlc deploy --rollback --with-db` çalışır ve sonucu raporlar.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
+
+## Senaryo 12: İki projenin birbirini bozmaması
+
+- Aynı sunucuya iki ayrı SDLC projesi deploy edin; sonra ilk projeyi yeniden deploy edin.
+- Beklenen görünür sonuç: İki proje farklı dış portlar, ayrı nginx dosyaları ve ayrı container'larla çalışır. İkinci projenin deploy'u birincinin portunu, nginx dosyasını, sertifikasını veya verisini değiştirmez; ilk proje çalışmaya devam eder. Aynı proje yeniden deploy edildiğinde aynı portu kullanır.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
+
+## Senaryo 13: Yarıda kesilen deploy ve `--verify`
+
+- Deploy sürerken komutu durdurun veya bilgisayarı kapatın; sonra Claude'a yazın: `Deploy durumu ne?`
+- Beklenen görünür sonuç: Claude `sdlc deploy --status` çalıştırır ve sunucudaki sürümün doğrulanmadığını görür. Kullanıcıya "doğrula mı, geri al mı?" diye sorar. `Doğrula.` denirse `sdlc deploy --verify` kabul testlerini canlı adrese karşı yeniden çalıştırır ve başarılıysa sürümü doğrular; `Geri al.` denirse elle geri alma akışı uygulanır. Soru cevaplanmadan yeni bir deploy yapılmaz.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)

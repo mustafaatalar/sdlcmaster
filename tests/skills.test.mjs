@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SKILLS = ['sdlc', 'brd-analysis', 'cr-analysis', 'baseline-analysis', 'project-feedback', 'project-init'];
+const SKILLS = ['sdlc', 'brd-analysis', 'cr-analysis', 'baseline-analysis', 'project-feedback', 'project-init', 'deploy', 'server-setup'];
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const skill = (name) => read(`skills/${name}/SKILL.md`);
 
@@ -21,18 +21,29 @@ function frontmatter(md) {
 }
 
 // bin/sdlc.mjs içe aktarıldığında main() çalışır; bu yüzden COMMANDS tablosu kaynaktan okunur.
-// Dönüş: alt komut → o komutun işleyici fonksiyonunun gövdesi (bayraklar orada strOpt ile okunur).
+// Dönüş: alt komut → o komutun işleyici fonksiyonunun gövdesi (bayraklar orada strOpt/flagOpt/opts ile okunur).
+function functionBody(src, name) {
+  const start = src.indexOf(`function ${name}(`);
+  assert.ok(start !== -1, `işleyici bulunamadı: ${name}`);
+  const next = src.slice(start + 1).search(/\n(?:function |const |export )/);
+  return next === -1 ? src.slice(start) : src.slice(start, start + 1 + next);
+}
+
 function commandTable() {
   const src = read('bin/sdlc.mjs');
   const block = /export const COMMANDS = \{([\s\S]*?)\};/.exec(src);
   assert.ok(block, 'COMMANDS tablosu bulunamadı');
   const table = new Map();
   for (const m of block[1].matchAll(/^\s*'?([a-z-]+)'?\s*:\s*(\w+)/gm)) {
-    const start = src.indexOf(`function ${m[2]}(`);
-    assert.ok(start !== -1, `işleyici bulunamadı: ${m[2]}`);
-    const next = src.slice(start + 1).search(/\n(?:function |const |export )/);
-    table.set(m[1], next === -1 ? src.slice(start) : src.slice(start, start + 1 + next));
+    table.set(m[1], functionBody(src, m[2]));
   }
+  // server alt eylemleri ve deploy işlemleri ayrı işleyicilerde; bayrakları orada okunur.
+  table.set('server setup', functionBody(src, 'serverSetup'));
+  table.set('server add-key', functionBody(src, 'serverAddKey'));
+  const deployOps = /const DEPLOY_OPS = \[[^\]]*\];/.exec(src)?.[0] ?? '';
+  table.set('deploy', [
+    'cmdDeploy', 'deployOp', 'runDeployOp', 'opVerify', 'opRollback',
+  ].map((name) => functionBody(src, name)).join('\n') + deployOps);
   return table;
 }
 
@@ -107,12 +118,17 @@ test('skill\'lerde anılan her sdlc.mjs alt komutu ve bayrağı CLI\'de var', ()
   const commands = commandTable();
   let seen = 0;
   for (const name of SKILLS) {
-    for (const m of skill(name).matchAll(/sdlc\.mjs"?\s+([a-z][a-z-]*)([^`\n]*)/g)) {
+    for (const m of skill(name).matchAll(/sdlc\.mjs"?\s+([a-z][a-z-]*)(?:\s+([a-z][a-z-]*))?([^`\n]*)/g)) {
       seen++;
-      assert.ok(commands.has(m[1]), `${name}: bilinmeyen alt komut "${m[1]}"`);
-      for (const f of m[2].matchAll(/--([a-z][a-z-]*)/g)) {
-        const body = commands.get(m[1]);
-        assert.ok(body.includes(`strOpt(opts, '${f[1]}')`) || body.includes(`flagOpt(opts, '${f[1]}')`), `${name}: "${m[1]}" için bilinmeyen bayrak --${f[1]}`);
+      const sub = m[1] === 'server' && m[2] ? `server ${m[2]}` : m[1];
+      assert.ok(commands.has(sub), `${name}: bilinmeyen alt komut "${sub}"`);
+      for (const f of m[3].matchAll(/--([a-z][a-z-]*)/g)) {
+        const body = commands.get(sub);
+        assert.ok(
+          body.includes(`strOpt(opts, '${f[1]}')`) || body.includes(`flagOpt(opts, '${f[1]}')`)
+            || body.includes(`'${f[1]}'`) || body.includes(`opts.${f[1]}`),
+          `${name}: "${sub}" için bilinmeyen bayrak --${f[1]}`,
+        );
       }
     }
   }
@@ -173,11 +189,50 @@ test('baseline-analysis BRD\'den türet modu; project-init sonraki adımı söyl
   assert.doesNotMatch(init, /ilk analiz CR-001/i);
 });
 
-test('deploy reddi her durumda geçerli üst düzey koruma kuralıdır; uzak bağlantı engeli alıntılanır', () => {
+test('sdlc: deploy ve önizleme akışına yönlendirir, eski "henüz kurulu değil" kalmaz', () => {
+  const md = skill('sdlc');
+  assert.doesNotMatch(md, /henüz kurulu değil/, 'eski "henüz kurulu değil" cümlesi kalmamalı');
+  for (const s of ['deploy` skill', 'Önizlemede', 'Bilgisayarında açayım mı?', 'onay']) {
+    assert.ok(md.includes(s), `sdlc "${s}" içermeli`);
+  }
+  // "Önizlemede" rotası preview sonrası kullanıcı onayını bekler; onay gelince birleştirmeye geçilir.
+  const route = md.slice(md.indexOf('`Önizlemede`'), md.indexOf('`Önizlemede`') + 220);
+  assert.match(route, /onay/, 'Önizlemede rotası onayı beklemeli');
+});
+
+test('deploy: önizleme, dağıtım, doğrulama, geri alma ve gizli değer akışını anar', () => {
+  const md = skill('deploy');
+  for (const s of [
+    'preview', '--stop', '--clean', 'docker-check', '--status', '--verify', '--rollback', '--with-db',
+    '--backup-info', 'env set', '.sdlc/secrets.env', 'run_in_background', 'BASE_URL', 'CR',
+  ]) {
+    assert.ok(md.includes(s), `deploy "${s}" içermeli`);
+  }
+  for (const s of ['arka planda', 'doğrula mı, geri al mı?', 'sunucuya']) {
+    assert.ok(md.includes(s), `deploy "${s}" içermeli`);
+  }
+});
+
+test('server-setup: root SSH, sunucu adresi/e-posta, existing raporu ve add-key', () => {
+  const md = skill('server-setup');
+  for (const s of [
+    'root', '--host', '--email', 'server setup', 'server add-key', 'existing', '9100', 'şifre',
+    "Let's Encrypt", 'root girişini kapat', 'kullanıcı',
+  ]) {
+    assert.ok(md.includes(s), `server-setup "${s}" içermeli`);
+  }
+});
+
+test('koruma kuralı: sunucuya elle bağlanma; deploy, durum, geri alma ve gizli değerler yalnız sdlc komutlarıyla', () => {
   const md = skill('sdlc');
   const guard = md.slice(md.indexOf('## Koruma kuralları'));
-  for (const s of ['Deploy henüz kurulu değil', 'her durumda', 'ssh', 'scp', 'rsync', 'DOCKER_HOST', 'docker context', 'git push', 'ftp', 'curl', 'bulut']) {
+  assert.ok(
+    guard.includes('Sunucuya elle bağlanma; deploy, durum, geri alma ve gizli değerler yalnız `sdlc` komutlarıyla.'),
+    'yeni koruma kuralı birebir geçmeli',
+  );
+  for (const s of ['ssh', 'scp', 'rsync', 'DOCKER_HOST', 'docker context', 'git push', 'ftp', 'curl', 'bulut']) {
     assert.ok(guard.includes(s), `Koruma kuralları "${s}" içermeli`);
   }
   assert.ok(guard.includes('> "Bu projede sunucuya elle bağlanılmaz.'), 'guard-remote mesajı alıntılanmalı');
+  assert.doesNotMatch(guard, /henüz kurulu değil/);
 });
