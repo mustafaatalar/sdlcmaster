@@ -4,18 +4,23 @@ import path from 'node:path';
 import { initProject } from '../lib/init.mjs';
 import {
   APPROVED_STATUSES,
+  LIVE_STATUS,
   WORK_KINDS,
   baselineIsTemplate,
   checkAcCoverage,
   hasBrd,
   hasNonSetupCr,
+  markLive,
   nextCrNumber,
   readStatus,
   setStatus,
   slugify,
+  updateWorkDoc,
   upsertIndexRow,
+  workDocSlug,
+  writeIndexRow,
 } from '../lib/analysis.mjs';
-import { branchNames, currentBranch, gitRun, unpushedFiles, userName } from '../lib/git.mjs';
+import { branchNames, currentBranch, gitRun, gitSpawn, unpushedFiles, userName } from '../lib/git.mjs';
 import { loadConfig, projectSlug } from '../lib/config.mjs';
 import { sdlcRootOf, toplevelOf } from '../lib/project.mjs';
 import { runCommand } from '../lib/run.mjs';
@@ -24,6 +29,8 @@ import { approvalError, crState } from '../lib/cr.mjs';
 import { DockerError, checkCompose, composeConfig, composeFile, composeRun, hasDb } from '../lib/docker.mjs';
 import { waitHealthy } from '../lib/health.mjs';
 import { freePort, writeOverride } from '../lib/preview.mjs';
+import { RemoteError, ensureRemoteScript, runRemote } from '../lib/remote.mjs';
+import { deployFailureMessage, dnsDecision, releaseId, rollbackReport, tail40, verifyLive } from '../lib/deploy.mjs';
 import { fileURLToPath } from 'node:url';
 
 class CliError extends Error {}
@@ -93,7 +100,7 @@ function hasOriginMain(root) {
 function currentCr(root) {
   const { branch, kind, prefix, number, docPath, status } = crState(root);
   if (number === null || docPath === null) return { branch, cr: null };
-  const slug = path.basename(docPath, '.md').replace(new RegExp(`^${prefix}-\\d{3}-?`), '');
+  const slug = workDocSlug(docPath, prefix);
   return { branch, cr: { kind, prefix, number, docPath, slug, status } };
 }
 
@@ -107,23 +114,10 @@ const itemId = (cr) => `${cr.prefix}-${cr.number}`;
 
 const rel = (root, p) => path.relative(root, p).split(path.sep).join('/');
 
-function docTitle(md, slug) {
-  const m = /^# .*? — (.+)$/m.exec(md);
-  return m ? m[1].trim() : slug;
-}
-
 function updateCrDoc(root, cr, status, approval) {
-  const md = fs.readFileSync(cr.docPath, 'utf8');
   const date = today();
-  fs.writeFileSync(cr.docPath, setStatus(md, status, approval ? { ...approval, date } : undefined));
-  writeIndexRow(root, { nnn: cr.number, title: docTitle(md, cr.slug), status, date, prefix: cr.prefix });
+  updateWorkDoc(root, cr, status, { approval, date });
   return date;
-}
-
-function writeIndexRow(root, row) {
-  const indexPath = path.join(root, 'docs', 'analysis', 'INDEX.md');
-  const current = fs.existsSync(indexPath) ? fs.readFileSync(indexPath, 'utf8') : '';
-  fs.writeFileSync(indexPath, upsertIndexRow(current, row));
 }
 
 function strOpt(opts, key) {
@@ -417,7 +411,6 @@ function cmdDockerCheck(_args, cwd) {
 const OVERRIDE_REL = '.sdlc/preview.override.yml';
 const SECRETS_REL = '.sdlc/secrets.env';
 const NO_ACCEPTANCE_MSG = 'Bu projede kabul testi komutu tanımlı değil; deploy (ve önizleme) kabul testleri olmadan yapılamaz.';
-const tail40 = (text) => text.split(/\r?\n/).slice(-40).join('\n');
 
 async function cmdPreview({ opts }, cwd) {
   const root = requireProject(cwd);
@@ -480,6 +473,104 @@ async function cmdPreview({ opts }, cwd) {
   return { url, project, tests: 'passed', status };
 }
 
+// Uzak ilerleme satırları ("> ...") geldikçe stderr'e yazılır (arka planda çalışırken ilerleme görünsün).
+const streamProgress = (l) => {
+  if (l.startsWith('> ')) process.stderr.write(`${l}\n`);
+};
+
+// git archive HEAD tar akışını (bellekte toplamadan) sdlc-remote deploy'un stdin'ine verir.
+async function streamDeploy(root, deployCfg, args) {
+  const archive = gitSpawn(root, ['archive', '--format=tar', 'HEAD']);
+  let archiveErr = '';
+  archive.stderr.on('data', (d) => (archiveErr += d));
+  const archived = new Promise((resolve) => {
+    archive.on('error', (e) => resolve(e.message));
+    archive.on('close', () => resolve(archiveErr.trim()));
+  });
+  let remote;
+  try {
+    remote = await runRemote(deployCfg, args, { input: archive.stdout, onLine: streamProgress });
+  } finally {
+    // Uzak taraf girdiyi okumadan kapandıysa git archive boruda beklemesin.
+    if (archive.exitCode === null && archive.signalCode === null) archive.kill();
+  }
+  const err = await archived;
+  if (remote.result === null && err !== '') fail(`Kaynak arşivi hazırlanamadı (git archive başarısız): ${err}`);
+  return remote;
+}
+
+// Uzak çıktının son JSON satırı hariç metni + ssh stderr.
+const remoteOutput = (r) => [...(r.result ? r.lines.slice(0, -1) : r.lines), r.stderr.trimEnd()].filter(Boolean).join('\n');
+
+async function cmdDeploy(_args, cwd) {
+  const root = requireProject(cwd);
+  const config = loadConfig(root);
+  const branch = currentBranch(root);
+  if (branch !== 'main') {
+    fail(`Deploy yalnız ana sürümden (main) yapılır. Şu anki branch: ${branch ?? '(yok)'}. Önce işi birleştirin ('sdlc merge').`);
+  }
+  requireCleanTree(root);
+  if (!hasOrigin(root)) fail('Deploy için ortak git deposu (origin) gerekli.');
+  const fetched = gitRun(root, ['fetch', '--quiet', 'origin']);
+  if (!fetched.ok) fail(`Uzak depo okunamadı (git fetch başarısız): ${fetched.err}`);
+  const sha = git(root, 'rev-parse', 'HEAD');
+  const originMain = gitRun(root, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main']);
+  if (!originMain.ok || originMain.out !== sha) {
+    fail("Yerel main, origin/main ile aynı değil. Önce 'git pull' / 'git push' ile eşitleyin; deploy yapılmadı.");
+  }
+  const { deploy } = config;
+  if (!deploy.host) fail('Bu projede sunucu tanımlı değil (.sdlc/config.json → deploy.host).');
+  if (!config.acceptanceCommand) fail(NO_ACCEPTANCE_MSG);
+  const { violations } = dockerContract(root);
+  if (violations.length) fail(violations.join('\n'));
+  const tests = runCommand(config.testCommand, root);
+  if (!tests.ok) fail(`Testler başarısız; deploy yapılmadı (sunucuya bağlanılmadı).\n${tail40(tests.output)}`);
+
+  await ensureRemoteScript(deploy);
+  const { domain, https } = await dnsDecision(config.domain, deploy.host);
+  const project = projectSlug(config);
+  const release = releaseId(new Date(), git(root, 'rev-parse', '--short', 'HEAD'));
+  const args = [
+    'deploy', project, release,
+    '--service', deploy.service, '--port', String(deploy.port), '--health', config.healthPath,
+    ...(domain ? ['--domain', domain] : []), ...(https ? ['--https'] : []),
+    '--by', userName(root) || 'bilinmiyor',
+  ];
+  const remote = await streamDeploy(root, deploy, args);
+  if (!remote.result?.ok) fail(deployFailureMessage(remote.result, remoteOutput(remote)));
+  const { url } = remote.result;
+
+  const verify = await verifyLive(root, { url, sha, acceptanceCommand: config.acceptanceCommand });
+  if (!verify.ok) {
+    process.stderr.write(`> ${verify.message} Geri alınıyor (veritabanı dahil)\n`);
+    let rb;
+    try {
+      rb = await runRemote(deploy, ['rollback', project], { onLine: streamProgress });
+    } catch (e) {
+      if (!(e instanceof RemoteError)) throw e;
+      rb = e.message;
+    }
+    fail(rollbackReport(verify, rb));
+  }
+
+  const confirmed = await runRemote(deploy, ['confirm', project]);
+  if (!confirmed.result?.ok) {
+    fail(`Deploy ve kabul testleri başarılı (${url}), ancak sunucuda sürüm onaylanamadı: ${confirmed.result?.message ?? tail40(remoteOutput(confirmed))}\nSürüm doğrulanmadı olarak kaldı; iş kalemlerinin durumu değiştirilmedi.`);
+  }
+
+  const live = markLive(root, today());
+  if (live.length) {
+    git(root, 'add', '--', 'docs/analysis');
+    git(root, 'commit', '-m', `docs: ${live.join(', ')} ${LIVE_STATUS.toLocaleLowerCase('tr')}`);
+    const push = gitRun(root, ['push', 'origin', 'main']);
+    if (!push.ok) {
+      fail(`Deploy başarılı (${url}); ${live.join(', ')} durumu main'de commit edildi ancak uzak depoya gönderilemedi (git push başarısız): ${push.err}`);
+    }
+  }
+  const r = remote.result;
+  return { url, release: r.release ?? release, sha, https: r.https === true, dns: r.dns ?? null, cert: r.cert ?? null, tests: 'passed', live, rolledBack: false };
+}
+
 export const COMMANDS = {
   init: cmdInit,
   'new-cr': cmdNewCr,
@@ -492,6 +583,7 @@ export const COMMANDS = {
   'ac-check': cmdAcCheck,
   'docker-check': cmdDockerCheck,
   preview: cmdPreview,
+  deploy: cmdDeploy,
 };
 
 // Senkron işleyici için sayı, async işleyici için Promise<sayı> döner.
@@ -507,7 +599,7 @@ export function main(argv, cwd = process.cwd()) {
     return 0;
   };
   const bad = (e) => {
-    process.stderr.write(`${e instanceof CliError ? e.message : `Beklenmeyen hata: ${e.message}`}\n`);
+    process.stderr.write(`${e instanceof CliError || e instanceof RemoteError ? e.message : `Beklenmeyen hata: ${e.message}`}\n`);
     return 1;
   };
   try {

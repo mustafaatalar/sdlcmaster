@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   crNumberFromBranch, findCrDoc, readStatus, setStatus, extractAcIds,
-  nextCrNumber, slugify, upsertIndexRow, APPROVED_STATUSES,
+  nextCrNumber, slugify, upsertIndexRow, APPROVED_STATUSES, markLive,
 } from '../lib/analysis.mjs';
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-an-')); }
@@ -105,4 +105,37 @@ test('upsertIndexRow: eski 4 sütunlu INDEX ilk güncellemede 5 sütuna yükselt
 
 test('APPROVED_STATUSES', () => {
   assert.deepEqual([...APPROVED_STATUSES], ['Onaylandı', 'Geliştirmede', 'Önizlemede', 'Canlıda (dev)']);
+});
+
+test('markLive: onaylı/geliştirmede/önizlemede işler Canlıda (dev) olur; Taslak ve 000 değişmez', () => {
+  const root = tmp();
+  const put = (kind, name, title, status) => {
+    const dir = path.join(root, 'docs', 'analysis', kind);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, name), `# ${name.slice(0, name.indexOf('-', 4))} — ${title}\n\nDurum: ${status}\n\nmetin\n`);
+  };
+  put('brd', 'BRD-001-egitim.md', 'Eğitim', 'Geliştirmede');
+  put('cr', 'CR-002-indirim.md', 'İndirim', 'Önizlemede');
+  put('cr', 'CR-003-rapor.md', 'Rapor', 'Taslak');
+  put('cr', 'CR-000-sdlc-kurulum.md', 'SDLC kurulumu', 'Onaylandı');
+  put('cr', '_SABLON.md', 'şablon', 'Onaylandı');
+  const index = '# Index\n\n| No | Başlık | Durum | Tarih | Etkilenen modüller |\n|---|---|---|---|---|\n'
+    + '| CR-000 | SDLC kurulumu | Onaylandı | 2026-11-01 | |\n| BRD-001 | Eğitim | Geliştirmede | 2026-11-02 | Kayıt |\n'
+    + '| CR-002 | İndirim | Önizlemede | 2026-11-03 | |\n| CR-003 | Rapor | Taslak | 2026-11-04 | |\n';
+  fs.writeFileSync(path.join(root, 'docs', 'analysis', 'INDEX.md'), index);
+
+  assert.deepEqual(markLive(root, '2026-11-29'), ['BRD-001', 'CR-002']);
+  const read = (kind, name) => readStatus(fs.readFileSync(path.join(root, 'docs', 'analysis', kind, name), 'utf8'));
+  assert.equal(read('brd', 'BRD-001-egitim.md'), 'Canlıda (dev)');
+  assert.equal(read('cr', 'CR-002-indirim.md'), 'Canlıda (dev)');
+  assert.equal(read('cr', 'CR-003-rapor.md'), 'Taslak');
+  assert.equal(read('cr', 'CR-000-sdlc-kurulum.md'), 'Onaylandı');
+  assert.equal(read('cr', '_SABLON.md'), 'Onaylandı');
+  const idx = fs.readFileSync(path.join(root, 'docs', 'analysis', 'INDEX.md'), 'utf8');
+  assert.match(idx, /^\| BRD-001 \| Eğitim \| Canlıda \(dev\) \| 2026-11-29 \| Kayıt \|$/m);
+  assert.match(idx, /^\| CR-002 \| İndirim \| Canlıda \(dev\) \| 2026-11-29 \| \|$/m);
+  assert.match(idx, /^\| CR-003 \| Rapor \| Taslak \| 2026-11-04 \| \|$/m);
+  assert.match(idx, /^\| CR-000 \| SDLC kurulumu \| Onaylandı \| 2026-11-01 \| \|$/m);
+  assert.equal((idx.match(/Canlıda \(dev\)/g) || []).length, 2);
+  assert.deepEqual(markLive(root, '2026-11-30'), []);
 });
