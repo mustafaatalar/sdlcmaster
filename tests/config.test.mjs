@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { makeTempRepo } from './helpers.mjs';
-import { findProjectRoot, loadConfig } from '../lib/config.mjs';
+import { findProjectRoot, loadConfig, projectSlug } from '../lib/config.mjs';
 
 function writeConfig(root, content) {
   fs.mkdirSync(path.join(root, '.sdlc'), { recursive: true });
@@ -31,7 +31,7 @@ test('loadConfig varsayılanları doldurur', () => {
   writeConfig(root, { name: 'x', testCommand: 'npm test' });
   assert.deepEqual(loadConfig(root), {
     name: 'x', domain: null, testCommand: 'npm test', acceptanceCommand: null,
-    testPaths: ['tests'], healthPath: '/',
+    testPaths: ['tests'], healthPath: '/', deploy: { host: null, user: 'deploy', service: 'web', port: 8080 },
   });
 });
 
@@ -80,4 +80,67 @@ test('bozuk JSON hatası .sdlc/config.json içerir', () => {
   const root = tempDir();
   writeConfig(root, '{bozuk');
   assert.throws(() => loadConfig(root), /\.sdlc\/config\.json/);
+});
+
+const baseCfg = { name: 'p', testCommand: 'x' };
+
+test('loadConfig: deploy yokken varsayılanlar', () => {
+  const root = tempDir();
+  writeConfig(root, baseCfg);
+  assert.deepEqual(loadConfig(root).deploy, { host: null, user: 'deploy', service: 'web', port: 8080 });
+});
+
+test('loadConfig: deploy kısmi verilirse kalanı varsayılan', () => {
+  const root = tempDir();
+  writeConfig(root, { ...baseCfg, deploy: { host: '1.2.3.4', port: 3000 } });
+  assert.deepEqual(loadConfig(root).deploy, { host: '1.2.3.4', user: 'deploy', service: 'web', port: 3000 });
+});
+
+test('loadConfig: deploy.port geçersizse hata', () => {
+  for (const port of ['80', 0, 70000, 1.5]) {
+    const root = tempDir();
+    writeConfig(root, { ...baseCfg, deploy: { port } });
+    assert.throws(() => loadConfig(root), /port/);
+  }
+});
+
+test('loadConfig: deploy nesne değilse hata', () => {
+  for (const deploy of ['x', [], 5]) {
+    const root = tempDir();
+    writeConfig(root, { ...baseCfg, deploy });
+    assert.throws(() => loadConfig(root), /deploy/);
+  }
+});
+
+test('loadConfig: deploy.host geçerli biçimleri kabul eder', () => {
+  for (const host of ['1.2.3.4', 'example.com', 'host-name', '2001:db8::1', '_x']) {
+    const root = tempDir();
+    writeConfig(root, { ...baseCfg, deploy: { host } });
+    assert.equal(loadConfig(root).deploy.host, host);
+  }
+});
+
+test('loadConfig: geçersiz deploy.host hata verir (tire ile başlayamaz, sınırlı karakterler)', () => {
+  for (const host of ['-x', 'a b', 'a/b', 'a@b', 'örnek.com', 'host$']) {
+    const root = tempDir();
+    writeConfig(root, { ...baseCfg, deploy: { host } });
+    assert.throws(() => loadConfig(root), /deploy\.host/);
+  }
+});
+
+test('loadConfig: deploy.user biçimi denetlenir', () => {
+  for (const user of ['deploy', '_x', 'a-1', 'a_b']) {
+    const root = tempDir();
+    writeConfig(root, { ...baseCfg, deploy: { user } });
+    assert.equal(loadConfig(root).deploy.user, user);
+  }
+  for (const user of ['Deploy', '1x', 'a b', 'a@b', '']) {
+    const root = tempDir();
+    writeConfig(root, { ...baseCfg, deploy: { user } });
+    assert.throws(() => loadConfig(root), /deploy\.user/);
+  }
+});
+
+test('projectSlug: ad slug\'a çevrilir', () => {
+  assert.equal(projectSlug({ name: 'Yelken Eğitim' }), 'yelken-egitim');
 });

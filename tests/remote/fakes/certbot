@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Sahte certbot: FAKE_CERTBOT_FAIL=1 ise başarısız.
+[ "${FAKE_CERTBOT_FAIL:-}" = "1" ] && { echo "Challenge failed (sahte)" >&2; exit 1; }
+exit 0

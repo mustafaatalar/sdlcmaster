@@ -57,7 +57,8 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
    - `Geliştirmede` (ör. yeni bir oturumda kalınan yerden devam) → `docs/superpowers/plans/` altında bu işin
      planını bul (yoksa `superpowers:writing-plans` ile yaz ve commit et), tamamlanmış adımları ve son
      commit'leri kontrol et, kalan adımlarla TDD'ye devam et. Kullanıcıya nerede kaldığını sade dille söyle.
-   - `Önizlemede` → önizleme adımı henüz kurulu değil; geliştirme bitmiş sayılır, 5. adımdan devam et.
+   - `Önizlemede` → önizleme yapıldı ve kullanıcı deniyor. Kullanıcının açık onayını bekle; onay gelince
+     6. adımdan devam et.
    - Her kabul kriteri için en az bir test yaz; testin adında veya açıklamasında kriterin kimliği
      (ör. `AC-014-01`) birebir geçmeli. Testler `.sdlc/config.json` içindeki `testPaths` klasörlerinde olmalı.
    - Geliştirme sırasında her anlamlı adımı commit et (testler otomatik çalışır) ve origin varsa
@@ -70,13 +71,16 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
    - Kalan tüm değişiklikleri (baseline dahil) commit et ve origin varsa `git push -u origin <branch>` ile
      gönder. Birleştirme yalnızca çalışma klasörü temizken yapılabilir.
    - Kullanıcıya sade Türkçe rapor ver: ne yapıldı, hangi kabul kriterleri testle doğrulandı, sonuç.
-   - "Önizlemeye çıkaralım mı?" sorusunun yerine şimdilik şunu söyle: önizleme ve deploy adımı henüz kurulu
-     değil, ileride eklenecek; değişikliği inceleyip onaylarsa ana sürüme birleştirebiliriz.
+   - "Bilgisayarında açayım mı?" diye sor (önizleme önerilir, zorunlu değildir). İsterse `deploy` skill'ine
+     geç ve önizlemeyi çalıştır; istemezse doğrudan birleştirmeye geçilebilir.
 6. Analiz onaylı ve geliştirme bitmişken kullanıcı açıkça "onaylıyorum", "birleştir" veya "deploy et" derse:
    `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır. "Tamam", "olur" gibi belirsiz cevaplarda "Ana sürüme
    birleştireyim mi?" diye açıkça sor; onayı kendin çıkarma. Komut ana sürümü günceller, birleştirir, testleri
-   yeniden çalıştırır (başarısızsa birleştirmeyi geri alır) ve remote varsa gönderir. Sonucu sade dille söyle;
-   "deploy et" dendiyse deploy kurulana kadar yalnızca birleştirme yapılır ve aşağıdaki deploy kuralı geçerlidir.
+   yeniden çalıştırır (başarısızsa birleştirmeyi geri alır) ve remote varsa gönderir. Sonucu sade dille söyle.
+   Birleştirme başarılıysa yerel önizleme açıksa durdur: `node "<eklenti>/bin/sdlc.mjs" preview --stop`.
+   - "deploy et" dendiyse önce işin ana sürüme girip girmediğine bak: iş henüz birleştirilmediyse yukarıdaki
+     `merge` adımını çalıştır; iş zaten birleştirme sonrası ana sürümdeyse doğrudan `deploy` skill'ine geç ve
+     dağıtımı oradaki adımlarla yap. Onay yoksa ya da geliştirme bitmemişse deploy yapma, nedenini söyle.
    - Birleştirilen iş bir BRD ise (`cr.kind` `brd`) ardından `baseline-analysis` skill'ini "BRD'den türet"
      modunda kullan; sonraki her yeni istek bir CR'dır.
    - Hata "Çakışma var: ..." ise (ana sürüm bu iş açıldıktan sonra başka bir değişiklikle değişti): iş branch'inde
@@ -91,7 +95,7 @@ Eklentinin kuralları otomatik uygulanır; engellendiğinde nedeni kullanıcıya
 aşmaya çalışma. Asla dosyaları Bash yönlendirmesi, `sed`, `tee` vb. ile değiştirerek düzenleme engelini
 atlatma; test kapısını atlatacak bayrak veya ortam değişkeni arama; main üzerinde elle commit/merge yapma.
 
-Deploy henüz kurulu değil: kullanıcı "deploy et", "yayına al", "sunucuya koy" gibi bir şey istediğinde (her durumda; birleştirmeden sonra ana sürümdeyken de) bunu açıkça söyle ve hiçbir sunucuya, panele, hosting'e veya bulut aracına hiçbir yolla bağlanma (ssh, scp, rsync, `docker -H` / `DOCKER_HOST` / `docker context`, deploy remote'una `git push`, ftp veya curl ile yükleme, bulut CLI'leri). Sunucuya elle bağlanma bir hook ile de engellenir.
+Sunucuya elle bağlanma; deploy, durum, geri alma ve gizli değerler yalnız `sdlc` komutlarıyla. Kullanıcı "deploy et", "yayına al", "sunucuya koy" gibi bir şey istediğinde `deploy` skill'ine geç ve hiçbir sunucuya, panele, hosting'e veya bulut aracına hiçbir yolla bağlanma (ssh, scp, rsync, `docker -H` / `DOCKER_HOST` / `docker context`, deploy remote'una `git push`, ftp veya curl ile yükleme, bulut CLI'leri). Sunucuya elle bağlanma bir hook ile de engellenir.
 
 Karşılaşabileceğin engeller:
 
@@ -103,7 +107,7 @@ Karşılaşabileceğin engeller:
 
 > "main'e doğrudan push yapılamaz; birleştirme 'sdlc merge' ile yapılır."
 
-> "Bu projede sunucuya elle bağlanılmaz. Deploy yalnız sdlc deploy akışıyla yapılır; bu akış henüz kurulu değilse kullanıcıya bunu söyle ve deploy etme."
+> "Bu projede sunucuya elle bağlanılmaz. Deploy, durum, geri alma ve gizli değerler yalnız sdlc komutlarıyla yapılır (sdlc:deploy skill'i)."
 
 - "Testler başarısız, commit engellendi." veya "... push engellendi." → testleri düzelt, sonra tekrar dene.
   Kullanıcıya hangi davranışın bozulduğunu sade dille özetle; kod bilgisi bekleme.

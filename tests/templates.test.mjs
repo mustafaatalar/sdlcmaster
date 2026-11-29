@@ -38,9 +38,15 @@ test('_SABLON.md: 11 bölüm başlığı tam metinle var', () => {
 test('CLAUDE.md gerekli kuralları içerir', () => {
   const md = read('CLAUDE.md');
   for (const s of ['@docs/sdlc/lessons.md', 'sdlc:cr-analysis', 'superpowers:writing-plans', 'docs/analysis/INDEX.md', 'ssh', 'Write',
-    'Deploy henüz kurulu değil', 'DOCKER_HOST', 'superpowers:brainstorming` yerine `sdlc:brd-analysis']) {
+    'sdlc deploy', 'superpowers:brainstorming` yerine `sdlc:brd-analysis']) {
     assert.ok(md.includes(s), s);
   }
+  assert.doesNotMatch(md, /henüz kurulu değil/, 'eski deploy cümlesi kalmamalı');
+});
+
+test('.gitignore gizli değerleri ve önizleme override dosyasını dışlar', () => {
+  const lines = read('.gitignore').split(/\r?\n/).map((l) => l.trim());
+  for (const s of ['.sdlc/secrets.env', '.sdlc/*.override.yml']) assert.ok(lines.includes(s), `${s} .gitignore içinde olmalı`);
 });
 
 test('INDEX.md tablo başlığı ve config şablonu', () => {

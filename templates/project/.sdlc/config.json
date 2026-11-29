@@ -1,1 +1,1 @@
-{"name":"{{name}}","domain":"{{domain}}","testCommand":"{{testCommand}}","acceptanceCommand":null,"testPaths":["tests"],"healthPath":"/"}
+{"name":"{{name}}","domain":"{{domain}}","testCommand":"{{testCommand}}","acceptanceCommand":null,"testPaths":["tests"],"healthPath":"/","deploy":{"host":null,"user":"deploy","service":"web","port":8080}}

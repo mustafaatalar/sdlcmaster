@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Sahte ufw: status → "Status: ${FAKE_UFW:-inactive}"; allow → başarılı.
+if [ "${1:-}" = "status" ]; then echo "Status: ${FAKE_UFW:-inactive}"; fi
+exit 0

@@ -116,3 +116,104 @@ test('CLI init: master veya main dışı branch\'te reddeder, hiçbir şey oluş
   git(f, 'checkout', '-q', 'main');
   assert.equal(sdlc(f, 'init', '--name', 'x', '--test-command', 'npm test').status, 0);
 });
+
+test('initProject: .gitignore yoksa oluşturur; varsa eksik iki satırı ekler, tekrarda değişmez', () => {
+  const GI = ['.sdlc/secrets.env', '.sdlc/*.override.yml'];
+  const r1 = tmp();
+  assert.ok(initProject(r1, { name: 'p', testCommand: 'npm test' }).created.includes('.gitignore'));
+  const lines = fs.readFileSync(path.join(r1, '.gitignore'), 'utf8').split('\n');
+  for (const l of GI) assert.ok(lines.includes(l), l);
+  const r2 = tmp();
+  fs.writeFileSync(path.join(r2, '.gitignore'), 'node_modules\n');
+  const res = initProject(r2, { name: 'p', testCommand: 'npm test' });
+  assert.ok(res.updated.includes('.gitignore'));
+  const body = fs.readFileSync(path.join(r2, '.gitignore'), 'utf8');
+  assert.equal(body, `node_modules\n${GI.join('\n')}\n`);
+  const again = initProject(r2, { name: 'p', testCommand: 'npm test' });
+  assert.ok(!again.updated.includes('.gitignore'));
+  assert.equal(fs.readFileSync(path.join(r2, '.gitignore'), 'utf8'), body);
+});
+
+const OLD_DEPLOY_LINE = '- Deploy yalnızca `sdlc` deploy akışıyla yapılır; elle ssh veya docker komutu çalıştırma. Deploy henüz kurulu değil: eski kural.';
+const NEW_DEPLOY_PREFIX = '- Deploy yalnızca `sdlc deploy` ile yapılır (sdlc:deploy);';
+
+// Plan 1 ile kurulmuş proje: eski .gitignore, eski CLAUDE.md deploy satırı, deploy bloğu olmayan config.
+function plan1Project() {
+  const root = makeTempRepo({ sdlc: false });
+  initProject(root, { name: 'Deneme', testCommand: 'npm test' });
+  fs.writeFileSync(path.join(root, '.gitignore'), 'node_modules\n');
+  const cfgPath = path.join(root, '.sdlc', 'config.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  delete cfg.deploy;
+  cfg.extra = 'korunmalı';
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n');
+  const claude = path.join(root, 'CLAUDE.md');
+  const lines = fs.readFileSync(claude, 'utf8').split('\n');
+  const i = lines.findIndex((l) => l.startsWith('- Deploy yalnızca'));
+  assert.ok(i >= 0, 'şablonda deploy satırı yok');
+  lines[i] = OLD_DEPLOY_LINE;
+  fs.writeFileSync(claude, lines.join('\n'));
+  git(root, 'add', '-A');
+  git(root, 'commit', '-m', 'plan 1 hali');
+  git(root, 'checkout', '-b', 'cr/001-upgrade');
+  return root;
+}
+
+test('CLI init --upgrade: gitignore satırları, CLAUDE.md deploy satırı ve deploy bloğu; idempotent', () => {
+  const root = plan1Project();
+  const r = sdlc(root, 'init', '--upgrade');
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(out.updated.sort(), ['.gitignore', '.sdlc/config.json', 'CLAUDE.md'].sort());
+
+  const gi = fs.readFileSync(path.join(root, '.gitignore'), 'utf8').split('\n');
+  for (const l of ['.sdlc/secrets.env', '.sdlc/*.override.yml']) assert.ok(gi.includes(l), l);
+
+  const claude = fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8');
+  assert.match(claude, /^- Deploy yalnızca `sdlc deploy` ile yapılır/m);
+  assert.ok(!claude.includes('Deploy henüz kurulu değil'), 'eski deploy satırı kaldırılmadı');
+  assert.equal(claude.match(/^- Deploy yalnızca/gm).length, 1);
+
+  const cfg = JSON.parse(fs.readFileSync(path.join(root, '.sdlc', 'config.json'), 'utf8'));
+  assert.deepEqual(cfg.deploy, { host: null, user: 'deploy', service: 'web', port: 8080 });
+  assert.equal(cfg.extra, 'korunmalı');
+  assert.equal(cfg.name, 'Deneme');
+
+  const before = new Map(['.gitignore', 'CLAUDE.md', '.sdlc/config.json'].map((f) => [f, fs.readFileSync(path.join(root, f), 'utf8')]));
+  const again = sdlc(root, 'init', '--upgrade');
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(JSON.parse(again.stdout), { updated: [] });
+  for (const [f, text] of before) assert.equal(fs.readFileSync(path.join(root, f), 'utf8'), text, f);
+});
+
+test('CLI init --upgrade: kullanıcının "- Deploy notları" satırı korunur', () => {
+  const root = plan1Project();
+  const claudePath = path.join(root, 'CLAUDE.md');
+  const userLine = '- Deploy notları: önce taslak, sonra yayın; elle müdahale yok.';
+  fs.appendFileSync(claudePath, `${userLine}\n`);
+  const r = sdlc(root, 'init', '--upgrade');
+  assert.equal(r.status, 0, r.stderr);
+  const claude = fs.readFileSync(claudePath, 'utf8').split('\n');
+  assert.ok(claude.includes(userLine), 'kullanıcı satırı silinmiş');
+  assert.ok(claude.some((l) => l.startsWith('- Deploy yalnızca `sdlc deploy`')), 'yönetilen kural güncellenmemiş');
+  assert.equal(claude.filter((l) => l.startsWith('- Deploy yalnızca')).length, 1, 'yönetilen kural çoğaldı');
+  assert.ok(!claude.some((l) => l.includes('Deploy henüz kurulu değil')), 'eski deploy satırı kaldırılmadı');
+});
+
+test('CLI init --upgrade: yalnız hazır projede ve cr/ ya da brd/ branch\'inde çalışır', () => {
+  const notReady = makeTempRepo({ sdlc: false });
+  const nr = sdlc(notReady, 'init', '--upgrade');
+  assert.equal(nr.status, 1);
+  assert.match(nr.stderr, /hazır değil|init/);
+
+  const root = plan1Project();
+  git(root, 'checkout', 'main');
+  const main = sdlc(root, 'init', '--upgrade');
+  assert.equal(main.status, 1);
+  assert.match(main.stderr, /cr\/|brd\//);
+
+  git(root, 'checkout', '-b', 'brd/002-upgrade');
+  const brd = sdlc(root, 'init', '--upgrade');
+  assert.equal(brd.status, 0, brd.stderr);
+  assert.ok(JSON.parse(brd.stdout).updated.includes('.gitignore'));
+});

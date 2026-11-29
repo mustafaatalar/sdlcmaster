@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { parseCommandHeads } from '../lib/commands.mjs';
 import { fromGitBashPath, toplevelOf, sdlcRootOf } from '../lib/project.mjs';
 
-const MSG = 'Bu projede sunucuya elle bağlanılmaz. Deploy yalnız sdlc deploy akışıyla yapılır; bu akış henüz kurulu değilse kullanıcıya bunu söyle ve deploy etme.';
+const MSG = "Bu projede sunucuya elle bağlanılmaz. Deploy, durum, geri alma ve gizli değerler yalnız sdlc komutlarıyla yapılır (sdlc:deploy skill'i).";
 const ALWAYS = new Set(['ssh', 'scp', 'sftp', 'mosh', 'sshpass', 'autossh']);
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'dash', 'ksh']);
 const REMOTE_WORD = /\b(ssh|scp|sftp|rsync|mosh|sshpass|autossh)\b/;

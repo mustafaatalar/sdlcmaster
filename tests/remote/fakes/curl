@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Sahte curl: HTTP durum kodu yazar. FAKE_HEALTH_SEQ (virgülle ayrılmış, örn. 500,200) verilirse her çağrı
+# sıradakini döner (sayaç FAKE_HEALTH_COUNT dosyasında; son değer tekrar eder); yoksa FAKE_HEALTH (varsayılan 200).
+if [ -n "${FAKE_HEALTH_SEQ:-}" ] && [ -n "${FAKE_HEALTH_COUNT:-}" ]; then
+  n=$(cat "$FAKE_HEALTH_COUNT" 2> /dev/null || echo 0)
+  echo $((n + 1)) > "$FAKE_HEALTH_COUNT"
+  IFS=',' read -r -a seq <<< "$FAKE_HEALTH_SEQ"
+  i=$n
+  [ "$i" -lt "${#seq[@]}" ] || i=$((${#seq[@]} - 1))
+  printf '%s' "${seq[$i]}"
+  exit 0
+fi
+printf '%s' "${FAKE_HEALTH:-200}"

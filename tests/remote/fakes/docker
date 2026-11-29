@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Sahte docker: argümanları FAKE_DOCKER_LOG'a yazar; FAKE_* değişkenlerine göre davranır.
+[ -n "${FAKE_DOCKER_LOG:-}" ] && printf 'docker %s\n' "$*" >> "$FAKE_DOCKER_LOG"
+sub=""
+for a in "$@"; do
+  case "$a" in
+    config|build|exec|up|down) sub="$a"; break ;;
+  esac
+done
+case "$sub" in
+  config)
+    echo web
+    [ "${FAKE_HAS_DB:-}" = "1" ] && echo db
+    exit 0 ;;
+  build)
+    [ "${FAKE_BUILD_FAIL:-}" = "1" ] && { echo "build hatası (sahte)" >&2; exit 1; }
+    # FAKE_BUILD_FAIL_FOR: argümanlarda bu metin geçen build başarısız (örn. belirli bir sürüm klasörü).
+    if [ -n "${FAKE_BUILD_FAIL_FOR:-}" ]; then
+      case "$*" in *"$FAKE_BUILD_FAIL_FOR"*) echo "build hatası (sahte)" >&2; exit 1 ;; esac
+    fi
+    exit 0 ;;
+  exec)
+    case "$*" in
+      *pg_dump*)
+        [ "${FAKE_DUMP_FAIL:-}" = "1" ] && exit 1
+        printf 'PGDMP-sahte\n'; exit 0 ;;
+      *pg_restore*)
+        cat > /dev/null
+        [ "${FAKE_RESTORE_FAIL:-}" = "1" ] && exit 1
+        exit 0 ;;
+    esac
+    exit 0 ;;
+  up)
+    [ "${FAKE_UP_FAIL:-}" = "1" ] && exit 1
+    exit 0 ;;
+  down)
+    [ "${FAKE_DOWN_FAIL:-}" = "1" ] && exit 1
+    exit 0 ;;
+esac
+exit 0

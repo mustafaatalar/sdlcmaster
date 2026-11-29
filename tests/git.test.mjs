@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { makeTempRepo, git } from './helpers.mjs';
 import {
-  gitRun, currentBranch, stagedFiles, trackedModifiedFiles, untrackedFiles, unpushedFiles, branchNames, userName, isDocsPath,
+  gitRun, gitSpawn, currentBranch, stagedFiles, trackedModifiedFiles, untrackedFiles, unpushedFiles, branchNames, userName, isDocsPath,
 } from '../lib/git.mjs';
 
 function write(root, rel, content = 'x') {
@@ -138,4 +138,26 @@ test('untrackedFiles izlenmeyen ama ignore edilmeyen dosyaları listeler', () =>
   const sub = untrackedFiles(path.join(root, 'docs'));
   assert.ok(sub.includes('yeni/kod.js'));
   assert.ok(sub.includes('docs/x.md'));
+});
+
+test('gitSpawn: archive CRLF dönüşümünü kapatır (core.autocrlf=false, core.eol=lf)', { skip: process.platform === 'win32' }, async () => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-gitfake-'));
+  const log = path.join(bin, 'args.txt');
+  const fake = path.join(bin, 'git');
+  fs.writeFileSync(fake, `#!/usr/bin/env node\nrequire('fs').writeFileSync(${JSON.stringify(log)}, process.argv.slice(2).join('\\n'));\n`);
+  fs.chmodSync(fake, 0o755);
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${oldPath}`;
+  try {
+    const child = gitSpawn(os.tmpdir(), ['archive', '--format=tar', 'HEAD']);
+    await new Promise((resolve, reject) => {
+      child.on('error', reject);
+      child.on('close', resolve);
+    });
+  } finally {
+    process.env.PATH = oldPath;
+  }
+  const args = fs.readFileSync(log, 'utf8').split('\n');
+  assert.deepEqual(args.slice(0, 6), ['-c', 'core.quotepath=false', '-c', 'core.autocrlf=false', '-c', 'core.eol=lf']);
+  assert.deepEqual(args.slice(6), ['archive', '--format=tar', 'HEAD']);
 });

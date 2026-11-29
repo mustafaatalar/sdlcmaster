@@ -1,0 +1,1028 @@
+#!/usr/bin/env bash
+# sdlc-remote: sdlc eklentisinin sunucu betiği (deploy kullanıcısıyla çalışır).
+# Kullanım:
+#   sdlc-remote --version
+#   sdlc-remote deploy <proje> <sürüm-id> --service <ad> --port <n> --health <yol> [--domain <d> --https] --by <isim>
+#     (stdin: git archive tar akışı)
+#   sdlc-remote rollback <proje> [--app-only]
+#   sdlc-remote confirm <proje>
+#   sdlc-remote status <proje>
+#   sdlc-remote backup-info <proje>
+#   sdlc-remote env-set <proje>      (stdin: KEY=VALUE satırları)
+#   sdlc-remote add-key              (stdin: tek satır public key)
+# Çıktı: ilerleme satırları ("> ...") ve son satırda tek satır JSON. Exit kodu JSON'daki ok ile tutarlı.
+# Taşınabilir bash (bash 3.2+): ilişkisel dizi, ${x,,}, readarray, realpath kullanılmaz.
+set -euo pipefail
+# İstemci (ssh) bağlantısı koparsa betik yarıda kalmasın: HUP ve PIPE yok sayılır, her deploy tutarlı bir
+# sona (başarı + verified:false ya da geri dönüş) kadar çalışır; çıktı <ortam>/deploy-<sürüm>.out'ta da durur.
+trap '' HUP PIPE
+
+SDLC_REMOTE_VERSION=1
+
+SDLC_ROOT="${SDLC_ROOT:-/srv/projects}"
+NGINX_DIR="${SDLC_NGINX_DIR:-/etc/nginx/sdlc-sites}"
+NGINX_ETC="${SDLC_NGINX_ETC:-/etc/nginx}"
+ACME_DIR="${SDLC_ACME_DIR:-/var/www/sdlc-acme}"
+LE_LIVE="/etc/letsencrypt/live"
+# Test dikişleri: sağlık bekleme süresi ve aralığı (saniye).
+HEALTH_TIMEOUT="${SDLC_HEALTH_TIMEOUT:-90}"
+HEALTH_INTERVAL="${SDLC_HEALTH_INTERVAL:-2}"
+PORT_MIN=20000
+PORT_MAX=29999
+KEEP=5
+ENV_NAME=dev
+
+# ---------------------------------------------------------------- genel yardımcılar
+
+say() { printf '> %s\n' "$*" 2> /dev/null || true; }
+
+# JSON dize değeri (tırnaklı). Ters bölü, tırnak ve kontrol karakterleri kaçışlanır/atılır.
+json_str() {
+  local s
+  s=$(printf '%s' "$1" | LC_ALL=C tr -d '\000-\010\013\014\016-\037')
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\n'/\\n}
+  s=${s//$'\r'/\\r}
+  s=${s//$'\t'/\\t}
+  printf '"%s"' "$s"
+}
+
+# Boşsa null, değilse JSON dizesi.
+json_str_or_null() {
+  if [ -z "$1" ]; then printf 'null'; else json_str "$1"; fi
+}
+
+# Komut deploy ise ve stdin henüz okunmadıysa akışı tüket (ssh tarafı yazarken boru kırılmasın).
+# Süre sınırlı: yazan taraf akışı hiç kapatmazsa en geç DRAIN_TIMEOUT sn sonra bırakılır (betik asılı kalmaz).
+# Arka plan işinin stdin'i açıkça <&0 ile verilir (iş denetimi kapalıyken varsayılan /dev/null'dur).
+DRAIN_STDIN=0
+DRAIN_TIMEOUT="${SDLC_DRAIN_TIMEOUT:-30}"
+drain_stdin() {
+  local c w
+  if [ "$DRAIN_STDIN" = 1 ] && [ ! -t 0 ]; then
+    cat <&0 > /dev/null 2>&1 &
+    c=$!
+    (sleep "$DRAIN_TIMEOUT"; kill "$c" 2> /dev/null) < /dev/null > /dev/null 2>&1 &
+    w=$!
+    # İş tablosundan çıkar: öldürülünce kabuk "Terminated" bildirimini çıktıya (son JSON'dan sonra) yazmasın.
+    disown "$w" 2> /dev/null || true
+    wait "$c" 2> /dev/null || true
+    kill "$w" 2> /dev/null || true
+  fi
+  DRAIN_STDIN=0
+}
+
+# Genel hata: {"ok":false,"message":…}
+die() {
+  drain_stdin
+  printf '{"ok":false,"message":%s}\n' "$(json_str "$1")"
+  exit 1
+}
+
+matches() { # <değer> <regex>
+  local v="$1" re="$2"
+  [[ $v =~ $re ]]
+}
+
+RE_PROJ='^[a-z0-9]([a-z0-9-]*[a-z0-9])?$'
+RE_REL='^[0-9]{8}-[0-9]{6}-[0-9a-f]{4,40}$'
+RE_SERVICE='^[A-Za-z0-9][A-Za-z0-9_.-]*$'
+RE_PORT='^[0-9]{1,5}$'
+RE_HEALTH='^/[A-Za-z0-9._~/?=&%+-]*$'
+RE_DOMAIN='^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$'
+
+# ---------------------------------------------------------------- temizlik (trap)
+
+LOCK_HELD=""
+PORTS_LOCK_HELD=""
+TMP_FILES=""
+cleanup() {
+  local f
+  for f in $TMP_FILES; do rm -f "$f"; done
+  if [ -n "$PORTS_LOCK_HELD" ]; then rm -rf "$PORTS_LOCK_HELD"; fi
+  if [ -n "$LOCK_HELD" ]; then rm -rf "$LOCK_HELD"; fi
+}
+trap cleanup EXIT
+
+# Çıktı aktarıcı: her satırı dosyaya ve (yaşıyorsa) istemciye yazar; istemci koparsa dosyaya yazmayı sürdürür.
+relay() { # <dosya>
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    printf '%s\n' "$line" >> "$1" 2> /dev/null || true
+    printf '%s\n' "$line" 2> /dev/null || true
+  done
+}
+
+# Bu noktadan sonra stdout ve stderr aktarıcıdan geçer.
+start_output_log() { # <dosya>
+  exec > >(relay "$1") 2>&1
+}
+
+# ---------------------------------------------------------------- ortam ve durum
+
+# Ortam değişkenlerini proje adına göre kurar: PROJ, ENV_DIR, NGINX_CONF, COMPOSE_PROJECT.
+set_project() {
+  PROJ="$1"
+  matches "$PROJ" "$RE_PROJ" || die "Geçersiz proje adı: $PROJ"
+  ENV_DIR="$SDLC_ROOT/$PROJ/$ENV_NAME"
+  NGINX_CONF="$NGINX_DIR/$PROJ-$ENV_NAME.conf"
+  COMPOSE_PROJECT="$PROJ-$ENV_NAME"
+}
+
+# Proje ve ortam dizinlerini varsayılan umask ile oluşturur, sonra ikisini 711 yapar: nginx worker'ı
+# (www-data) $ENV_DIR/current/release.json'a geçebilsin, ama dizinler listelenemesin. Gizli veri backups/
+# (700), dump dosyaları ve .env (600) altında kalır; release klasörü 755, release.json 644'tür.
+ensure_env_dirs() {
+  mkdir -p "$SDLC_ROOT/$PROJ" "$ENV_DIR"
+  chmod 711 "$SDLC_ROOT/$PROJ" "$ENV_DIR"
+}
+
+state_file() { printf '%s/state.json' "$ENV_DIR"; }
+
+# state.json'dan dize alanı (yoksa ya da null ise boş).
+state_str() {
+  local f; f=$(state_file)
+  [ -f "$f" ] || return 0
+  sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$f" | head -n 1
+}
+
+# state.json'dan sayı alanı (ports.internal / ports.external için anahtar adı yeterli).
+state_num() {
+  local f; f=$(state_file)
+  [ -f "$f" ] || return 0
+  sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p" "$f" | head -n 1
+}
+
+state_unverified() {
+  local f; f=$(state_file)
+  [ -f "$f" ] && grep -Eq '"verified"[[:space:]]*:[[:space:]]*false' "$f"
+}
+
+# write_state <current> <previous|""> <true|false> <iç-port> <dış-port> <adres|""> <sağlık-yolu|"">
+# Adres: son başarılı deploy'un adresi (status bunu söyler); sağlık yolu: elle geri almanın kullandığı yol.
+write_state() {
+  local f tmp; f=$(state_file); tmp="$f.tmp.$$"
+  printf '{"current":%s,"previous":%s,"verified":%s,"ports":{"internal":%s,"external":%s},"url":%s,"health":%s}\n' \
+    "$(json_str_or_null "$1")" "$(json_str_or_null "$2")" "$3" "$4" "$5" \
+    "$(json_str_or_null "${6:-}")" "$(json_str_or_null "${7:-}")" > "$tmp"
+  mv "$tmp" "$f"
+}
+
+# Durumu yalnız verified alanını değiştirerek yeniden yazar.
+rewrite_state_verified() { # <true|false>
+  write_state "$(state_str current)" "$(state_str previous)" "$1" "$(state_num internal)" "$(state_num external)" \
+    "$(state_str url)" "$(state_str health)"
+}
+
+# Sembolik bağın gösterdiği sürüm kimliği (yoksa boş).
+link_release() {
+  local l="$ENV_DIR/$1"
+  if [ -L "$l" ]; then basename "$(readlink "$l")"; fi
+}
+
+set_link() { # <current|previous> <sürüm-id|"">
+  if [ -n "$2" ]; then ln -sfn "releases/$2" "$ENV_DIR/$1"; else rm -f "$ENV_DIR/$1"; fi
+}
+
+log_line() { # <sürüm> <deploy eden> <sonuç>
+  local by="${2//$'\t'/ }"; by="${by//$'\n'/ }"
+  printf '%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$by" "$3" >> "$ENV_DIR/deploy.log"
+}
+
+# ---------------------------------------------------------------- kilitler
+
+# Pid'i yaşayan bir sürece ait mkdir kilidi; ölü pid'li kilit devralınır. Başarıda 0.
+take_lock() { # <dizin>
+  local lock="$1" pid=""
+  if ! mkdir "$lock" 2> /dev/null; then
+    pid=$(cat "$lock/pid" 2> /dev/null || true)
+    if [ -z "$pid" ]; then
+      sleep 1
+      pid=$(cat "$lock/pid" 2> /dev/null || true)
+    fi
+    if [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null; then return 1; fi
+    rm -rf "$lock"
+    mkdir "$lock" 2> /dev/null || return 1
+  fi
+  printf '%s\n' "$$" > "$lock/pid"
+}
+
+# Proje kilidi (deploy, rollback, confirm, env-set ortak). Alınamazsa 1.
+try_env_lock() {
+  ensure_env_dirs
+  take_lock "$ENV_DIR/.lock" || return 1
+  LOCK_HELD="$ENV_DIR/.lock"
+}
+
+acquire_env_lock() {
+  try_env_lock || deploy_fail lock false false "Bu projede başka bir deploy sürüyor."
+}
+
+# Deploy dışı komutlar için: kilit alınamazsa genel hata.
+lock_or_die() {
+  try_env_lock || die "Bu projede başka bir deploy ya da işlem sürüyor; bitince tekrar deneyin."
+}
+
+acquire_ports_lock() {
+  local i=0
+  mkdir -p "$SDLC_ROOT"
+  while ! take_lock "$SDLC_ROOT/ports.lock"; do
+    i=$((i + 1))
+    [ "$i" -lt 150 ] || return 1
+    sleep 0.2
+  done
+  PORTS_LOCK_HELD="$SDLC_ROOT/ports.lock"
+}
+
+release_ports_lock() {
+  rm -rf "$PORTS_LOCK_HELD"
+  PORTS_LOCK_HELD=""
+}
+
+# ---------------------------------------------------------------- port kaydı
+
+# P_INT ve P_EXT'i ports.tsv'den okur; yoksa aralıktan dinlenmeyen ve kayıtta olmayan ilk iki portu atar.
+assign_ports() {
+  local tsv="$SDLC_ROOT/ports.tsv" row used p
+  acquire_ports_lock || return 1
+  touch "$tsv"
+  row=$(awk -F '\t' -v p="$PROJ" -v e="$ENV_NAME" '$1 == p && $2 == e { print $3 " " $4; exit }' "$tsv")
+  if [ -n "$row" ]; then
+    P_INT=${row%% *}
+    P_EXT=${row##* }
+  else
+    used=" $(awk -F '\t' '{ print $3; print $4 }' "$tsv" | tr '\n' ' ') "
+    used="$used$( (ss -ltn 2> /dev/null || true) | awk 'NR > 1 { n = split($4, a, ":"); print a[n] }' | tr '\n' ' ') "
+    P_INT=""
+    P_EXT=""
+    p=$PORT_MIN
+    while [ "$p" -le "$PORT_MAX" ] && [ -z "$P_EXT" ]; do
+      case "$used" in
+        *" $p "*) ;;
+        *) if [ -z "$P_INT" ]; then P_INT=$p; else P_EXT=$p; fi ;;
+      esac
+      p=$((p + 1))
+    done
+    if [ -z "$P_EXT" ]; then
+      release_ports_lock
+      return 2
+    fi
+    printf '%s\t%s\t%s\t%s\n' "$PROJ" "$ENV_NAME" "$P_INT" "$P_EXT" >> "$tsv"
+  fi
+  release_ports_lock
+}
+
+# ---------------------------------------------------------------- docker compose
+
+compose_base() { # <sürüm-klasörü> → docker-compose.yml | compose.yml | boş
+  local f
+  for f in docker-compose.yml compose.yml; do
+    if [ -f "$1/$f" ]; then printf '%s' "$f"; return 0; fi
+  done
+}
+
+# compose_rel <sürüm-id> <compose argümanları…>: o sürümün dosyalarıyla, ortak proje adıyla.
+compose_rel() {
+  local d="$ENV_DIR/releases/$1" f
+  shift
+  f=$(compose_base "$d")
+  docker compose -p "$COMPOSE_PROJECT" --project-directory "$d" -f "$d/$f" -f "$d/sdlc.override.yml" "$@"
+}
+
+has_db() { # <sürüm-id>
+  local s
+  s=$(compose_rel "$1" config --services 2> /dev/null) || return 1
+  case $'\n'"$s"$'\n' in
+    *$'\n'db$'\n'*) return 0 ;;
+  esac
+  return 1
+}
+
+# Task 2'deki writeOverride ile aynı biçim.
+write_override() { # <dosya> <servis> <host-port> <container-port>
+  printf 'services:\n  %s:\n    ports:\n      - "127.0.0.1:%s:%s"\n' "$2" "$3" "$4" > "$1"
+}
+
+wait_healthy() { # <iç-port> <yol>
+  local url="http://127.0.0.1:$1$2" start=$SECONDS code
+  while :; do
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$url" 2> /dev/null || true)
+    case "$code" in
+      2??|3??) return 0 ;;
+    esac
+    [ $((SECONDS - start)) -lt "$HEALTH_TIMEOUT" ] || return 1
+    sleep "$HEALTH_INTERVAL"
+  done
+}
+
+wait_db() { # <sürüm-id>
+  local i=0
+  while ! compose_rel "$1" exec -T db sh -c 'pg_isready -U "$POSTGRES_USER"' > /dev/null 2>&1; do
+    i=$((i + 1))
+    [ "$i" -lt 30 ] || return 1
+    sleep 1
+  done
+}
+
+# Ortak geri dönüş adımı (otomatik ve elle geri alma kullanır):
+# restore_release <durdurulacak-sürüm> <açılacak-sürüm> <yedek-dosyası|""> <iç-port> <sağlık-yolu>
+# Yedek verilmişse veritabanı o yedekten geri yüklenir (pg_restore --clean --if-exists).
+# Dönüş: 0 tamam; 3 adımlar tamam ama sağlık kontrolü geçmedi;
+#        2 'from' durdurulmadan başarısız (from hâlâ çalışıyor olabilir, hiçbir şey değişmedi);
+#        1 'from' durdurulduktan sonra bir adım başarısız (geri dönüş yarım, çalışan sürüm yok).
+restore_release() {
+  local from="$1" to="$2" dump="$3" port="$4" health="$5"
+  say "Önceki sürüm ($to) hazırlanıyor"
+  compose_rel "$to" build 2>&1 || return 2
+  say "Yeni sürümün container'ları durduruluyor"
+  compose_rel "$from" down --remove-orphans 2>&1 || return 2
+  if [ -n "$dump" ]; then
+    say "Veritabanı yedekten geri yükleniyor"
+    compose_rel "$to" up -d db 2>&1 || return 1
+    wait_db "$to" || return 1
+    compose_rel "$to" exec -T db sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$dump" 2>&1 || return 1
+  fi
+  say "Önceki sürüm açılıyor"
+  compose_rel "$to" up -d --remove-orphans 2>&1 || return 1
+  say "Sağlık kontrolü (önceki sürüm)"
+  wait_healthy "$port" "$health" || return 3
+}
+
+# ---------------------------------------------------------------- nginx
+
+NGINX_TOUCHED=0
+NGINX_HAD=0
+NGINX_SAVED=""
+
+nginx_snapshot() {
+  NGINX_SAVED="$ENV_DIR/.nginx.before"
+  if [ -f "$NGINX_CONF" ]; then
+    cp "$NGINX_CONF" "$NGINX_SAVED"
+    NGINX_HAD=1
+  else
+    rm -f "$NGINX_SAVED"
+    NGINX_HAD=0
+  fi
+}
+
+nginx_reload() {
+  sudo -n nginx -t 2>&1 && sudo -n systemctl reload nginx 2>&1
+}
+
+# Yapılandırmayı yazar; nginx -t başarısızsa eski dosyayı geri koyar ve 1 döner.
+nginx_apply() { # <içerik>
+  local prev="$ENV_DIR/.nginx.apply" had=0
+  mkdir -p "$NGINX_DIR"
+  if [ -f "$NGINX_CONF" ]; then cp "$NGINX_CONF" "$prev"; had=1; fi
+  NGINX_TOUCHED=1
+  printf '%s' "$1" > "$NGINX_CONF.tmp"
+  mv "$NGINX_CONF.tmp" "$NGINX_CONF"
+  if ! sudo -n nginx -t 2>&1; then
+    if [ "$had" = 1 ]; then mv "$prev" "$NGINX_CONF"; else rm -f "$NGINX_CONF"; fi
+    return 1
+  fi
+  rm -f "$prev"
+  sudo -n systemctl reload nginx 2>&1
+}
+
+# Deploy başındaki nginx dosyasına döner (yoksa dosyayı kaldırır) ve yeniden yükler.
+nginx_restore_snapshot() {
+  [ "$NGINX_TOUCHED" = 1 ] || return 0
+  if [ "$NGINX_HAD" = 1 ]; then cp "$NGINX_SAVED" "$NGINX_CONF"; else rm -f "$NGINX_CONF"; fi
+  nginx_reload || true
+}
+
+# İlk deploy kapatılırken bu projenin nginx dosyasını kaldırır ve yapılandırmayı yeniden yükler.
+nginx_remove() {
+  local had=0
+  if [ -f "$NGINX_CONF" ]; then had=1; fi
+  rm -f "$NGINX_CONF"
+  if [ "$had" = 1 ]; then nginx_reload || true; fi
+  return 0
+}
+
+# NGINX_DIR dışındaki nginx dosyalarında çakışma; ilk çakışan dosyanın yolunu yazar.
+nginx_conflict() { # <server_name alan adı|""> <dış-port|"">
+  local re f
+  [ -d "$NGINX_ETC" ] || return 1
+  if [ -n "$1" ]; then
+    re="^[[:space:]]*server_name[[:space:]]([^;]*[[:space:]])?${1//./\\.}([[:space:]]|;|\$)"
+  else
+    re="^[[:space:]]*listen[[:space:]]+([^;[:space:]]*:)?$2([[:space:]]|;|\$)"
+  fi
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    case "$f" in
+      "$NGINX_DIR"/*) continue ;;
+    esac
+    printf '%s' "$f"
+    return 0
+  done <<EOF
+$(grep -rlIE "$re" "$NGINX_ETC" 2> /dev/null || true)
+EOF
+  return 1
+}
+
+conf_locations() { # <iç-port>
+  cat <<EOF
+    location = /__sdlc/release {
+        alias $ENV_DIR/current/release.json;
+        default_type application/json;
+        add_header Cache-Control "no-store";
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:$1;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+EOF
+}
+
+conf_acme() {
+  cat <<EOF
+    location ^~ /.well-known/acme-challenge/ {
+        root $ACME_DIR;
+        default_type text/plain;
+    }
+EOF
+}
+
+conf_header() {
+  printf '# sdlc tarafından yönetilir (%s). Elle değiştirmeyin.\n' "$COMPOSE_PROJECT"
+}
+
+conf_port() { # <dış-port> <iç-port>
+  conf_header
+  printf 'server {\n    listen %s;\n\n' "$1"
+  conf_locations "$2"
+  printf '}\n'
+}
+
+conf_http_domain() { # <alan-adı> <iç-port>
+  conf_header
+  printf 'server {\n    listen 80;\n    server_name %s;\n\n' "$1"
+  conf_acme
+  printf '\n'
+  conf_locations "$2"
+  printf '}\n'
+}
+
+conf_https_domain() { # <alan-adı> <iç-port>
+  conf_header
+  printf 'server {\n    listen 80;\n    server_name %s;\n\n' "$1"
+  conf_acme
+  printf '\n    location = /__sdlc/release {\n        alias %s/current/release.json;\n        default_type application/json;\n        add_header Cache-Control "no-store";\n    }\n' "$ENV_DIR"
+  printf '\n    location / {\n        return 301 https://$host$request_uri;\n    }\n}\n\n'
+  printf 'server {\n    listen 443 ssl;\n    server_name %s;\n' "$1"
+  printf '    ssl_certificate %s/%s/fullchain.pem;\n' "$LE_LIVE" "$1"
+  printf '    ssl_certificate_key %s/%s/privkey.pem;\n\n' "$LE_LIVE" "$1"
+  conf_locations "$2"
+  printf '}\n'
+}
+
+# Sunucunun genel adresi: ssh bağlantısının hedef adresi, yoksa ilk yerel adres.
+public_host() {
+  local ip=""
+  if [ -n "${SSH_CONNECTION:-}" ]; then
+    # shellcheck disable=SC2086
+    set -- $SSH_CONNECTION
+    ip="${3:-}"
+  fi
+  if [ -z "$ip" ]; then ip=$( (hostname -I 2> /dev/null || true) | awk '{ print $1 }'); fi
+  [ -n "$ip" ] || ip=127.0.0.1
+  case "$ip" in
+    *:*) ip="[$ip]" ;;
+  esac
+  printf '%s' "$ip"
+}
+
+# ---------------------------------------------------------------- saklama
+
+# prune <dizin> <tutulacak-sayı> <korunan adlar (boşlukla)>: en yeni N ve korunanlar dışındakileri siler.
+prune() {
+  local dir="$1" keep="$2" protect=" $3 " n=0 name
+  [ -d "$dir" ] || return 0
+  for name in $(ls -1 "$dir" | sort -r); do
+    n=$((n + 1))
+    [ "$n" -gt "$keep" ] || continue
+    case "$protect" in
+      *" $name "*) continue ;;
+    esac
+    rm -rf "${dir:?}/$name"
+  done
+}
+
+# deploy-<sürüm>.out çıktı dosyalarından en yeni KEEP tanesi kalır.
+prune_outputs() {
+  local n=0 name
+  for name in $(ls -1 "$ENV_DIR" | grep -E '^deploy-.*\.out$' | sort -r || true); do
+    n=$((n + 1))
+    if [ "$n" -gt "$KEEP" ]; then rm -f "${ENV_DIR:?}/$name"; fi
+  done
+}
+
+# ---------------------------------------------------------------- deploy
+
+CREATED_REL=0
+LOG_ENABLED=0
+REL=""
+BY=""
+
+# deploy_fail <stage> <rolledBack> <firstDeploy> <mesaj> [previousHealthy: true|false|null]
+# Sürüm klasörü yalnız bu deploy'da oluşturulduysa ve container'ları hiç açılmadıysa ya da durdurulduysa silinir
+# (CREATED_REL=1; yeni sürüm çalışır kalırsa keep_new_running bunu 0 yapar).
+deploy_fail() {
+  drain_stdin
+  if [ "$CREATED_REL" = 1 ] && [ -n "$REL" ] && [ "$(link_release current)" != "$REL" ]; then
+    rm -rf "${ENV_DIR:?}/releases/$REL"
+  fi
+  if [ "$LOG_ENABLED" = 1 ]; then log_line "$REL" "$BY" "başarısız:$1"; fi
+  printf '{"ok":false,"stage":%s,"rolledBack":%s,"firstDeploy":%s,"previousHealthy":%s,"message":%s}\n' \
+    "$(json_str "$1")" "$2" "$3" "${5:-null}" "$(json_str "$4")" 2> /dev/null || true
+  exit 1
+}
+
+# Geri dönüş yeni sürümü durduramadıysa: gerçekte çalışan sürümü (yeni) current yapar, verified:false bırakır;
+# sonraki deploy, doğrulama ya da elle geri alma yapılmadan açılmaz. Sürüm klasörü korunur.
+keep_new_running() { # <stage> <firstDeploy> <mesaj>
+  set_link previous "$CUR"
+  set_link current "$REL"
+  write_state "$REL" "$CUR" false "$P_INT" "$P_EXT" "$(state_str url)" "$HEALTH"
+  CREATED_REL=0
+  deploy_fail "$1" false "$2" "$3"
+}
+
+# Sağlık/nginx/up başarısızlığında: önceki sürüme dön (veritabanı dahil) ya da ilk deploy'da ortamı kapat.
+auto_rollback() { # <stage> <mesaj>
+  local dump="" rc=0
+  if [ -z "$CUR" ]; then
+    say "İlk deploy başarısız; ortam kapatılıyor"
+    if compose_rel "$REL" down --remove-orphans 2>&1; then
+      nginx_restore_snapshot
+      deploy_fail "$1" false true "$2 İlk deploy başarısız, ortam kapatıldı."
+    fi
+    keep_new_running "$1" true "$2 İlk deploy başarısız ve container'lar durdurulamadı; yeni sürüm ($REL) çalışmaya devam ediyor ve doğrulanmadı. Doğrulayın ya da sunucuyu elle kontrol edin."
+  fi
+  say "Otomatik geri dönüş: $CUR"
+  [ -s "$ENV_DIR/backups/$REL.dump" ] && dump="$ENV_DIR/backups/$REL.dump"
+  restore_release "$REL" "$CUR" "$dump" "$P_INT" "$HEALTH" || rc=$?
+  case "$rc" in
+    0)
+      nginx_restore_snapshot
+      deploy_fail "$1" true false "$2 Önceki sürüme ($CUR) geri dönüldü." true
+      ;;
+    3)
+      nginx_restore_snapshot
+      deploy_fail "$1" true false "$2 Önceki sürüme ($CUR) geri dönüldü, ancak önceki sürüm de sağlık kontrolünden geçmedi." false
+      ;;
+    2)
+      keep_new_running "$1" false "$2 Önceki sürüme ($CUR) dönülemedi (önceki sürüm hazırlanamadı ya da yeni sürüm durdurulamadı); yeni sürüm ($REL) çalışmaya devam ediyor ve doğrulanmadı. Doğrulayın ya da geri alın."
+      ;;
+  esac
+  nginx_restore_snapshot
+  deploy_fail "$1" false false "$2 Önceki sürüme ($CUR) geri dönüş tamamlanamadı; yeni sürüm durduruldu, çalışan sürüm yok. Sunucu elle kontrol edilmeli."
+}
+
+cmd_deploy() {
+  local service="" cport="" domain="" https=0 rel_dir base tar sha dump="" conflict url dns cert="" https_json=false ufw_state
+  [ "$#" -ge 2 ] || die "Kullanım: sdlc-remote deploy <proje> <sürüm-id> --service <ad> --port <n> --health <yol> [--domain <d> --https] --by <isim>"
+  set_project "$1"
+  REL="$2"
+  shift 2
+  HEALTH="/"
+  BY=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --service) service="${2:-}"; shift 2 || die "--service değeri eksik." ;;
+      --port) cport="${2:-}"; shift 2 || die "--port değeri eksik." ;;
+      --health) HEALTH="${2:-}"; shift 2 || die "--health değeri eksik." ;;
+      --domain) domain=$(printf '%s' "${2:-}" | tr 'A-Z' 'a-z'); shift 2 || die "--domain değeri eksik." ;;
+      --https) https=1; shift ;;
+      --by) BY="${2:-}"; shift 2 || die "--by değeri eksik." ;;
+      *) die "Bilinmeyen seçenek: $1" ;;
+    esac
+  done
+  matches "$REL" "$RE_REL" || die "Geçersiz sürüm kimliği: $REL"
+  matches "$service" "$RE_SERVICE" || die "Geçersiz servis adı: $service"
+  { matches "$cport" "$RE_PORT" && [ "$cport" -ge 1 ] && [ "$cport" -le 65535 ]; } || die "Geçersiz port: $cport"
+  matches "$HEALTH" "$RE_HEALTH" || die "Geçersiz sağlık yolu: $HEALTH"
+  if [ -n "$domain" ]; then matches "$domain" "$RE_DOMAIN" || die "Geçersiz alan adı: $domain"; fi
+  [ -n "$BY" ] || BY="bilinmiyor"
+  [ -n "$domain" ] || https=0
+  # Argüman hataları stdin'e dokunmadan çıkar; bundan sonraki erken çıkışlar akışı (süre sınırlı) tüketir.
+  DRAIN_STDIN=1
+  ensure_env_dirs
+  start_output_log "$ENV_DIR/deploy-$REL.out"
+
+  # Kilit ve doğrulanmamış sürüm kontrolü
+  acquire_env_lock
+  if state_unverified; then
+    deploy_fail lock false false "Önceki sürüm doğrulanmadı; önce doğrulayın ya da geri alın."
+  fi
+  CUR=$(link_release current)
+  LOG_ENABLED=1
+  nginx_snapshot
+
+  # 1. Sürüm klasörü
+  say "Sürüm açılıyor: $REL"
+  mkdir -p "$ENV_DIR/releases"
+  (umask 077 && mkdir -p "$ENV_DIR/backups")
+  rel_dir="$ENV_DIR/releases/$REL"
+  if [ -e "$rel_dir" ]; then
+    LOG_ENABLED=0
+    deploy_fail unpack false false "Bu sürüm sunucuda zaten var: $REL"
+  fi
+  tar="$ENV_DIR/.incoming.$$.tar"
+  TMP_FILES="$TMP_FILES $tar"
+  cat > "$tar"
+  DRAIN_STDIN=0
+  mkdir "$rel_dir"
+  chmod 755 "$rel_dir"
+  CREATED_REL=1
+  if ! tar -xf "$tar" -C "$rel_dir" 2>&1; then
+    deploy_fail unpack false false "Sürüm arşivi açılamadı."
+  fi
+  base=$(compose_base "$rel_dir")
+  [ -n "$base" ] || deploy_fail unpack false false "Sürümde docker-compose.yml (ya da compose.yml) yok."
+  # git archive tar'ının pax başlığındaki commit kimliği; yoksa sürüm kimliğindeki kısa sha.
+  sha=$(head -c 2048 "$tar" | LC_ALL=C tr -d '\000' | LC_ALL=C grep -ao 'comment=[0-9a-f]\{40\}' | head -n 1 | cut -d= -f2 || true)
+  [ -n "$sha" ] || sha="${REL##*-}"
+  rm -f "$tar"
+  if [ ! -f "$ENV_DIR/.env" ]; then (umask 077 && : > "$ENV_DIR/.env"); fi
+  chmod 600 "$ENV_DIR/.env"
+  ln -sfn "$ENV_DIR/.env" "$rel_dir/.env"
+  printf '{"sha":%s,"release":%s,"date":%s,"by":%s}\n' "$(json_str "$sha")" "$(json_str "$REL")" \
+    "$(json_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)")" "$(json_str "$BY")" > "$rel_dir/release.json"
+  chmod 644 "$rel_dir/release.json"
+
+  # 2. Port
+  local rc=0
+  assign_ports || rc=$?
+  if [ "$rc" = 1 ]; then deploy_fail lock false false "Port kaydı kilidi alınamadı."; fi
+  if [ "$rc" = 2 ]; then deploy_fail lock false false "Port aralığında ($PORT_MIN-$PORT_MAX) boş port kalmadı."; fi
+  say "Portlar: iç $P_INT, dış $P_EXT"
+  write_override "$rel_dir/sdlc.override.yml" "$service" "$P_INT" "$cport"
+
+  # nginx çakışma kontrolü (hiçbir şey değişmeden önce)
+  if [ "$https" = 1 ]; then
+    conflict=$(nginx_conflict "$domain" "") || conflict=""
+    [ -z "$conflict" ] || deploy_fail nginx false false "nginx çakışması: $domain alan adı başka bir sitede kullanılıyor ($conflict). Bu dosyaya dokunulmadı."
+  else
+    conflict=$(nginx_conflict "" "$P_EXT") || conflict=""
+    [ -z "$conflict" ] || deploy_fail nginx false false "nginx çakışması: $P_EXT portu başka bir sitede dinleniyor ($conflict). Bu dosyaya dokunulmadı."
+  fi
+
+  # 3. Yedek
+  if [ -n "$CUR" ] && has_db "$CUR"; then
+    say "Veritabanı yedeği alınıyor"
+    dump="$ENV_DIR/backups/$REL.dump"
+    if ! (umask 077 && compose_rel "$CUR" exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$dump") || [ ! -s "$dump" ]; then
+      rm -f "$dump"
+      deploy_fail backup false false "Veritabanı yedeği alınamadı; deploy yapılmadı, çalışan sürüm değişmedi."
+    fi
+  fi
+
+  # 4. Build ve up
+  say "İmaj derleniyor"
+  if ! compose_rel "$REL" build 2>&1; then
+    deploy_fail build false false "Derleme (docker compose build) başarısız; çalışan sürüme dokunulmadı."
+  fi
+  say "Container'lar açılıyor"
+  if ! compose_rel "$REL" up -d --remove-orphans 2>&1; then
+    auto_rollback up "Container'lar açılamadı (docker compose up)."
+  fi
+
+  # 5. Sağlık
+  say "Sağlık kontrolü: http://127.0.0.1:$P_INT$HEALTH"
+  if ! wait_healthy "$P_INT" "$HEALTH"; then
+    auto_rollback health "Sağlık kontrolü ${HEALTH_TIMEOUT} sn içinde başarılı olmadı."
+  fi
+
+  # 6. nginx
+  say "nginx ayarlanıyor"
+  if [ "$https" = 1 ]; then
+    dns="ok"
+    if [ -f "$ENV_DIR/.cert-$domain" ]; then
+      cert="var"
+      nginx_apply "$(conf_https_domain "$domain" "$P_INT")" || auto_rollback nginx "nginx yapılandırması geçersiz (nginx -t)."
+    else
+      nginx_apply "$(conf_http_domain "$domain" "$P_INT")" || auto_rollback nginx "nginx yapılandırması geçersiz (nginx -t)."
+      say "Sertifika alınıyor: $domain"
+      if sudo -n /usr/local/sbin/sdlc-certbot "$domain" 2>&1; then
+        : > "$ENV_DIR/.cert-$domain"
+        cert="alındı"
+        nginx_apply "$(conf_https_domain "$domain" "$P_INT")" || auto_rollback nginx "nginx yapılandırması geçersiz (nginx -t)."
+      else
+        cert="alınamadı"
+      fi
+    fi
+    if [ "$cert" = "alınamadı" ]; then url="http://$domain"; else url="https://$domain"; https_json=true; fi
+  else
+    if [ -n "$domain" ]; then dns="yok"; else dns="tanımsız"; fi
+    nginx_apply "$(conf_port "$P_EXT" "$P_INT")" || auto_rollback nginx "nginx yapılandırması geçersiz (nginx -t)."
+    ufw_state=$(sudo -n ufw status 2> /dev/null || true)
+    case "$ufw_state" in
+      *"Status: active"*)
+        say "Güvenlik duvarında $P_EXT/tcp açılıyor"
+        sudo -n /usr/local/sbin/sdlc-ufw-allow "$P_EXT" 2>&1 || true
+        ;;
+    esac
+    url="http://$(public_host):$P_EXT"
+  fi
+
+  # 8. Geçiş, durum, saklama, günlük
+  set_link previous "$CUR"
+  set_link current "$REL"
+  write_state "$REL" "$CUR" false "$P_INT" "$P_EXT" "$url" "$HEALTH"
+  rm -f "$NGINX_SAVED"
+  prune "$ENV_DIR/releases" "$KEEP" "$REL $CUR"
+  prune "$ENV_DIR/backups" "$KEEP" ""
+  prune_outputs
+  log_line "$REL" "$BY" "başarılı"
+  say "Deploy tamamlandı: $url"
+  printf '{"ok":true,"release":%s,"url":%s,"port":%s,"https":%s,"dns":%s,"cert":%s,"verified":false}\n' \
+    "$(json_str "$REL")" "$(json_str "$url")" "$P_EXT" "$https_json" "$(json_str "$dns")" "$(json_str_or_null "$cert")" 2> /dev/null || true
+}
+
+# ---------------------------------------------------------------- elle geri alma, doğrulama, durum
+
+# Dosyanın değişiklik zamanı, ISO 8601 (UTC). GNU ve BSD date ikisi de -r <dosya> kabul eder.
+file_date() { date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
+
+# rollback_out <ok> <current|""> <dbRestored> <backup|""> <backupDate|""> <previousHealthy> <mesaj> [firstDeploy]; çıkar.
+# firstDeploy yalnız ilk deploy'un kapatıldığı durumda true olarak JSON'a eklenir.
+rollback_out() {
+  local extra=""
+  [ "${8:-}" = true ] && extra=',"firstDeploy":true'
+  printf '{"ok":%s,"current":%s,"dbRestored":%s,"backup":%s,"backupDate":%s,"previousHealthy":%s,"message":%s%s}\n' \
+    "$1" "$(json_str_or_null "$2")" "$3" "$(json_str_or_null "$4")" "$(json_str_or_null "$5")" "$6" \
+    "$(json_str "$7")" "$extra" 2> /dev/null || true
+  [ "$1" = true ] || exit 1
+  exit 0
+}
+
+# İlk deploy'da previous yok: çalışan sürümü durdur, nginx dosyasını kaldır, durumu deploy'u engellemeyen
+# kapalı hale getir (current yok, verified true). Başarısızsa 1 döner ve durum korunur.
+close_first_deploy() { # <current> <url|""> <sağlık-yolu>
+  local cur="$1" url="$2" health="$3"
+  say "İlk deploy başarısız; ortam kapatılıyor"
+  compose_rel "$cur" down --remove-orphans 2>&1 || return 1
+  nginx_remove
+  set_link current ""
+  set_link previous ""
+  write_state "" "" true "${P_INT:-0}" "${P_EXT:-0}" "" "$health"
+  log_line "$cur" "-" "ilk deploy başarısız: ortam kapatıldı"
+  return 0
+}
+
+# rollback <proje> [--app-only]: çalışan sürümden (current) previous'a döner; otomatik geri dönüşle aynı
+# restore_release adımını kullanır. Bayraksız: veritabanı current'a geçilirken alınmış yedekten
+# (backups/<current>.dump) geri yüklenir; --app-only: yüklenmez. Doğrulanmamış (verified:false) durumdan da çalışır.
+cmd_rollback() {
+  local app_only=0 cur prev dump="" backup="" bdate="" db_json=false rc=0 health
+  [ "$#" -ge 1 ] || die "Kullanım: sdlc-remote rollback <proje> [--app-only]"
+  set_project "$1"
+  shift
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --app-only) app_only=1; shift ;;
+      *) die "Bilinmeyen seçenek: $1" ;;
+    esac
+  done
+  [ -f "$(state_file)" ] || rollback_out false "" false "" "" null "Geri dönülecek önceki sürüm yok."
+  lock_or_die
+  # İstemci koparsa da geri alma tutarlı biçimde biter; çıktı rollback.out'ta da durur.
+  : > "$ENV_DIR/rollback.out"
+  start_output_log "$ENV_DIR/rollback.out"
+  cur=$(link_release current)
+  prev=$(link_release previous)
+  health=$(state_str health)
+  [ -n "$health" ] || health="/"
+  P_INT=$(state_num internal)
+  P_EXT=$(state_num external)
+  if [ -z "$cur" ]; then
+    rollback_out false "" false "" "" null "Geri dönülecek önceki sürüm yok."
+  fi
+  # İlk deploy: previous yok ama çalışan (doğrulanmamış) bir sürüm var. Ortam kapatılır; böylece proje
+  # kilitli kalmaz ve yeni deploy kabul edilir (spec 6.6 / ilk deploy başarısız).
+  if [ -z "$prev" ] || [ ! -d "$ENV_DIR/releases/$prev" ]; then
+    if close_first_deploy "$cur" "$(state_str url)" "$health"; then
+      rollback_out true "" false "" "" null "İlk deploy başarısız, ortam kapatıldı." true
+    fi
+    log_line "$cur" "-" "ilk deploy kapatılamadı"
+    rollback_out false "$cur" false "" "" null \
+      "İlk deploy başarısız, ancak $cur container'ları durdurulamadı; çalışmaya devam ediyor ve doğrulanmadı. Tekrar deneyin ya da sunucuyu elle kontrol edin."
+  fi
+  if [ "$app_only" = 0 ]; then
+    if [ -s "$ENV_DIR/backups/$cur.dump" ]; then
+      dump="$ENV_DIR/backups/$cur.dump"
+      backup="$cur"
+      bdate=$(file_date "$dump")
+    elif has_db "$prev"; then
+      rollback_out false "$cur" false "" "" null "Bu sürüm için veritabanı yedeği yok."
+    fi
+    # Önceki sürümde db yoksa geri yüklenecek veritabanı da yoktur: yalnız uygulama döner (dbRestored:false).
+  fi
+  [ -n "$P_INT" ] || rollback_out false "$cur" false "" "" null "Ortamın port bilgisi (state.json) eksik; geri alınamadı."
+  say "Elle geri alma: $cur → $prev"
+  restore_release "$cur" "$prev" "$dump" "$P_INT" "$health" || rc=$?
+  case "$rc" in
+    0|3)
+      set_link current "$prev"
+      set_link previous ""
+      write_state "$prev" "" true "$P_INT" "$P_EXT" "$(state_str url)" "$health"
+      [ -z "$dump" ] || db_json=true
+      if [ "$rc" = 0 ]; then
+        log_line "$prev" "-" "geri alındı"
+        rollback_out true "$prev" "$db_json" "$backup" "$bdate" true "Önceki sürüme ($prev) geri dönüldü."
+      fi
+      log_line "$prev" "-" "geri alındı:sağlıksız"
+      rollback_out true "$prev" "$db_json" "$backup" "$bdate" false \
+        "Önceki sürüme ($prev) geri dönüldü, ancak önceki sürüm sağlık kontrolünden geçmedi."
+      ;;
+    2)
+      log_line "$prev" "-" "geri alma başarısız"
+      rollback_out false "$cur" false "" "" null \
+        "Önceki sürüme ($prev) dönülemedi (önceki sürüm hazırlanamadı ya da çalışan sürüm durdurulamadı); hiçbir şey değişmedi, $cur çalışıyor."
+      ;;
+  esac
+  # rc 1: çalışan sürüm durduruldu, önceki açılamadı. Bağlar ve yedek aynı kalır (tekrar denenebilir),
+  # verified:false ile yeni deploy kapanır.
+  rewrite_state_verified false
+  log_line "$prev" "-" "geri alma başarısız"
+  rollback_out false "" false "" "" null \
+    "Önceki sürüme ($prev) geri dönüş tamamlanamadı; $cur durduruldu, çalışan sürüm yok. Tekrar deneyin ya da sunucuyu elle kontrol edin."
+}
+
+cmd_confirm() {
+  [ "$#" -eq 1 ] || die "Kullanım: sdlc-remote confirm <proje>"
+  set_project "$1"
+  [ -n "$(state_str current)" ] || die "Bu projede deploy edilmiş sürüm yok."
+  lock_or_die
+  rewrite_state_verified true
+  printf '{"ok":true}\n'
+}
+
+# Son 5 deploy.log satırı, JSON dize dizisi olarak.
+log_tail_json() {
+  local line first=1
+  printf '['
+  if [ -f "$ENV_DIR/deploy.log" ]; then
+    while IFS= read -r line; do
+      if [ "$first" = 1 ]; then first=0; else printf ','; fi
+      json_str "$line"
+    done < <(tail -n 5 "$ENV_DIR/deploy.log")
+  fi
+  printf ']'
+}
+
+cmd_status() {
+  local verified=false
+  [ "$#" -eq 1 ] || die "Kullanım: sdlc-remote status <proje>"
+  set_project "$1"
+  if [ ! -f "$(state_file)" ]; then
+    printf '{"ok":true,"current":null}\n'
+    return 0
+  fi
+  state_unverified || verified=true
+  printf '{"ok":true,"current":%s,"previous":%s,"verified":%s,"url":%s,"log":%s}\n' \
+    "$(json_str_or_null "$(state_str current)")" "$(json_str_or_null "$(state_str previous)")" "$verified" \
+    "$(json_str_or_null "$(state_str url)")" "$(log_tail_json)"
+}
+
+# Elle --with-db geri almanın kullanacağı yedek: çalışan sürüme geçilirken alınan backups/<current>.dump.
+# Geri dönülecek önceki sürüm (previous bağı) yoksa yedek bildirilmez.
+cmd_backup_info() {
+  local cur dump prev
+  [ "$#" -eq 1 ] || die "Kullanım: sdlc-remote backup-info <proje>"
+  set_project "$1"
+  cur=$(link_release current)
+  prev=$(link_release previous)
+  dump="$ENV_DIR/backups/$cur.dump"
+  if [ -n "$cur" ] && [ -n "$prev" ] && [ -s "$dump" ]; then
+    printf '{"ok":true,"backup":%s,"date":%s}\n' "$(json_str "$cur")" "$(json_str "$(file_date "$dump")")"
+  else
+    printf '{"ok":true,"backup":null,"date":null}\n'
+  fi
+}
+
+# ---------------------------------------------------------------- gizli değerler ve anahtarlar
+
+RE_KEY='^[A-Za-z_][A-Za-z0-9_]*$'
+
+# env-set <proje> (stdin: KEY=VALUE): .env'de anahtar başına günceller/ekler. Değerler hiçbir çıktıya yazılmaz;
+# hata mesajları yalnız satır numarası verir. Bir satır bile geçersizse hiçbir şey yazılmaz.
+cmd_env_set() {
+  local in out line key n=0 keys="" first=1 k
+  [ "$#" -eq 1 ] || die "Kullanım: sdlc-remote env-set <proje>"
+  set_project "$1"
+  ensure_env_dirs
+  lock_or_die
+  in="$ENV_DIR/.env-set.$$"
+  out="$ENV_DIR/.env.tmp.$$"
+  TMP_FILES="$TMP_FILES $in $out"
+  (umask 077 && : > "$in" && : > "$out")
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    line=${line%$'\r'}
+    [ -n "${line//[[:space:]]/}" ] || continue
+    case "$line" in
+      '#'*) continue ;;
+      *=*) key=${line%%=*} ;;
+      *) die "Geçersiz satır $n: KEY=VALUE biçiminde değil." ;;
+    esac
+    matches "$key" "$RE_KEY" || die "Geçersiz anahtar (satır $n): harf ya da _ ile başlamalı, yalnız harf, rakam ve _ içermeli."
+    printf '%s\n' "$line" >> "$in"
+    case " $keys " in
+      *" $key "*) ;;
+      *) keys="$keys $key" ;;
+    esac
+  done
+  [ -f "$ENV_DIR/.env" ] || (umask 077 && : > "$ENV_DIR/.env")
+  if [ -z "$keys" ]; then
+    rm -f "$in" "$out"
+    printf '{"ok":true,"keys":[]}\n'
+    return 0
+  fi
+  # Girdide son değer geçerli; .env'deki ilk satır yerinde güncellenir, kopyaları atılır, yeniler sona eklenir.
+  awk '
+    function k(s) { return substr(s, 1, index(s, "=") - 1) }
+    FILENAME == ARGV[1] { key = k($0); if (!(key in val)) order[++cnt] = key; val[key] = $0; next }
+    {
+      key = (index($0, "=") > 0) ? k($0) : ""
+      if (key != "" && (key in val)) {
+        if (!(key in done)) { print val[key]; done[key] = 1 }
+        next
+      }
+      print
+    }
+    END { for (i = 1; i <= cnt; i++) if (!(order[i] in done)) print val[order[i]] }
+  ' "$in" "$ENV_DIR/.env" > "$out"
+  chmod 600 "$out"
+  mv "$out" "$ENV_DIR/.env"
+  rm -f "$in"
+  printf '{"ok":true,"keys":['
+  for k in $keys; do
+    if [ "$first" = 1 ]; then first=0; else printf ','; fi
+    json_str "$k"
+  done
+  printf ']}\n'
+}
+
+# add-key (stdin: tek satır public key): deploy kullanıcısının authorized_keys dosyasına yoksa ekler.
+# Aynı anahtar (tür + gövde) zaten varsa eklenmez.
+cmd_add_key() {
+  local auth="${SDLC_AUTH_KEYS:-$HOME/.ssh/authorized_keys}" dir line key="" n=0 kt kb
+  [ "$#" -eq 0 ] || die "Kullanım: sdlc-remote add-key (stdin: public key)"
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ -n "${line//[[:space:]]/}" ] || continue
+    n=$((n + 1))
+    key=$line
+  done
+  [ "$n" = 1 ] || die "Tek satırlık bir public key bekleniyordu."
+  matches "$key" '^(ssh|ecdsa)-[A-Za-z0-9@.-]+ [A-Za-z0-9+/]+=*( [^[:cntrl:]]*)?$' \
+    || die "Geçersiz public key: ssh- ya da ecdsa- ile başlayan tek satır olmalı."
+  kt=${key%% *}
+  kb=${key#* }
+  kb=${kb%% *}
+  dir=$(dirname "$auth")
+  if [ ! -d "$dir" ]; then mkdir -p "$dir"; fi
+  # OpenSSH anahtarı kullanıcı olarak okur; dizin her durumda 700 olmalı.
+  chmod 700 "$dir"
+  if [ ! -f "$auth" ]; then (umask 077 && : > "$auth"); fi
+  if awk -v t="$kt" -v b="$kb" '{ for (i = 1; i < NF; i++) if ($i == t && $(i + 1) == b) f = 1 } END { exit !f }' "$auth"; then
+    printf '{"ok":true,"added":false}\n'
+    return 0
+  fi
+  if [ -s "$auth" ] && [ -n "$(tail -c 1 "$auth")" ]; then printf '\n' >> "$auth"; fi
+  printf '%s\n' "$key" >> "$auth"
+  printf '{"ok":true,"added":true}\n'
+}
+
+# ---------------------------------------------------------------- giriş
+
+main() {
+  local cmd="${1:-}"
+  [ "$#" -eq 0 ] || shift
+  case "$cmd" in
+    --version) printf '%s\n' "$SDLC_REMOTE_VERSION" ;;
+    deploy) cmd_deploy "$@" ;;
+    rollback) cmd_rollback "$@" ;;
+    confirm) cmd_confirm "$@" ;;
+    status) cmd_status "$@" ;;
+    backup-info) cmd_backup_info "$@" ;;
+    env-set) cmd_env_set "$@" ;;
+    add-key) cmd_add_key "$@" ;;
+    *) die "Bilinmeyen komut: ${cmd:-(yok)}" ;;
+  esac
+}
+
+main "$@"
