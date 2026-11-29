@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Sahte ss: FAKE_LISTEN'deki (boşlukla ayrılmış) portları dinleniyor gösterir.
+echo "State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process"
+echo "LISTEN 0      4096   0.0.0.0:22         0.0.0.0:*"
+for p in ${FAKE_LISTEN:-}; do
+  echo "LISTEN 0      511    0.0.0.0:$p         0.0.0.0:*"
+done

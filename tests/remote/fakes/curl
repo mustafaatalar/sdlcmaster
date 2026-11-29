@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Sahte curl: HTTP durum kodu olarak FAKE_HEALTH (varsayılan 200) yazar.
+printf '%s' "${FAKE_HEALTH:-200}"

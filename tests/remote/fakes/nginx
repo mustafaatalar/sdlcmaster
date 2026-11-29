@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Sahte nginx: -t, FAKE_NGINX_FAIL=1 ise başarısız.
+[ "${FAKE_NGINX_FAIL:-}" = "1" ] && { echo "nginx: configuration test failed (sahte)" >&2; exit 1; }
+exit 0

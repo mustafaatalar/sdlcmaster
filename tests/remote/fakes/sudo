@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Sahte sudo: argümanları FAKE_SUDO_LOG'a yazar ve çalıştırır.
+[ "${1:-}" = "-n" ] && shift
+[ -n "${FAKE_SUDO_LOG:-}" ] && printf 'sudo %s\n' "$*" >> "$FAKE_SUDO_LOG"
+exec "$@"
