@@ -21,8 +21,8 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
 
 1. İsteği anla. Eksik bilgi varsa kısa, tek seferde birkaç soru sor. Kısa bir başlık belirle.
 2. İstek ekranlara (ön yüze) dokunuyorsa önce `node "<eklenti>/bin/sdlc.mjs" design-status` çalıştır:
-   `frontendCode` `true` ve `design.exists` `false` ise önce `ui-design` (Kip 2: mevcut ön yüzden tasarım
-   çıkarma) ile tasarımı onaylatıp ana sürüme al, sonra bu adıma dön.
+   `frontendCode` `true` (ya da `frontendPaths` boş ama ön yüz dosyaları görünüyor) ve `design.exists`
+   `false` ise önce `ui-design` (Kip 2: mevcut ön yüzden tasarım çıkarma) ile tasarımı onaylatıp ana sürüme al, sonra bu adıma dön.
    `node "<eklenti>/bin/sdlc.mjs" new-cr --title "<başlık>"` çalıştır. Çıktıda `number` (NNN), `branch` ve
    `docPath` gelir. Kaydedilmemiş değişiklik hatası gelirse kullanıcıya sor; onun onayıyla bunları ya mevcut
    CR branch'inde commit et ya da `git stash` ile kenara koy. main üzerinde asla commit etme.

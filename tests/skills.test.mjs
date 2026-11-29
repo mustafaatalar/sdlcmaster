@@ -310,7 +310,18 @@ test('ui-design: Kip 2 mevcut işe git merge main ile döner; şablon cümlesi k
   assert.ok(md.slice(md.indexOf('## Kip 1'), md.indexOf('## Kip 2')).includes('Bu projede henüz tasarım yok'));
   const secim = md.slice(md.indexOf('## Adımlar'), md.indexOf('2. Örnek sayfa'));
   assert.ok(secim.indexOf('`Taslak`') < secim.indexOf('Kip 4') && secim.indexOf('`Bekliyor`') < secim.indexOf('Kip 4'), 'süren döngü Kip 4\'ten önce');
-  assert.ok(secim.includes('yapılacak bir şey yok') && secim.includes('design-paths --set'));
+  assert.ok(secim.includes('yapılacak bir şey yok') && secim.includes('Kip 2\'nin 7. adımında'));
   const kip4 = md.slice(md.indexOf('## Kip 4'));
   assert.ok(kip4.includes('bu CR\'da') && kip4.includes('testleri çalıştır'), 'Kip 4 onaylı CR\'da kodu orada değiştirir');
+});
+
+test('ui-design: yükseltilmiş projede design-paths Kip 2\'de onaydan sonra yazılır', () => {
+  const md = skill('ui-design');
+  const kip2 = md.slice(md.indexOf('## Kip 2'), md.indexOf('## Kip 3'));
+  const ia = kip2.indexOf('sdlc.mjs" approve');
+  const ip = kip2.indexOf('design-paths');
+  assert.ok(ia !== -1 && ip > ia && ip < kip2.indexOf('set-status --status Geliştirmede'), 'Kip 2: approve → design-paths → set-status');
+  const secim = md.slice(md.indexOf('## Adımlar'), md.indexOf('2. Örnek sayfa'));
+  assert.ok(!secim.includes('sdlc.mjs" design-paths'), 'kip seçiminde ayar yazılmamalı');
+  assert.ok(kip2.includes('INDEX.md'), 'Kip 2 dönüşü INDEX çakışmasını anmalı');
 });

@@ -44,8 +44,9 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
        sade dille söyle ve bir sonraki istekte yeniden öner.
    - `frontendPaths` boş ama projede ön yüz dosyaları görünüyorsa (eski sürümden yükseltilmiş proje), kullanıcıya
      ekranların kodunu bulduğunu ve bundan sonra ekran değişikliklerinin onaylı tasarıma bakacağını sade dille
-     söyle. Kabul ederse ayar Kip 2'nin açtığı "Tasarım: mevcut ön yüz" CR'ında yazılır
-     (`node "<eklenti>/bin/sdlc.mjs" design-paths --set "<klasör>/"`; `ui-design` bunu ilk adımda yapar).
+     söyle. Bu durumda ekran değişikliği isteği doğrudan `ui-design` Kip 2'ye gider; ayar
+     (`node "<eklenti>/bin/sdlc.mjs" design-paths --set "<klasör>/"`) o "Tasarım: mevcut ön yüz" CR'ı
+     onaylandıktan sonra yazılır (ayar `docs/` dışındadır, onaysız işte kaydedilemez).
    - Aksi halde → `cr-analysis`. İstek ekranlara (ön yüze) dokunuyorsa önce
      `node "<eklenti>/bin/sdlc.mjs" design-status` çalıştır: `frontendCode` `true` ve `design.exists` `false`
      ise önce `ui-design` Kip 2 (ayrı tasarım CR'ı, hemen ana sürüme alınır), sonra `cr-analysis`.

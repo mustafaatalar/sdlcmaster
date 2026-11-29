@@ -24,11 +24,13 @@ onaylanmadan ön yüz dosyalarına dokunulamaz; tasarım adımları her zaman pl
 ## Adımlar
 
 1. `node "<eklenti>/bin/sdlc.mjs" design-status` çalıştır. `frontendPaths` boş ama projede ön yüz dosyaları
-   görünüyorsa (eski sürümden yükseltilmiş proje) önce ayarı yaz: aktif bir CR veya BRD varsa onda, yoksa
-   Kip 2'nin açtığı tasarım CR'ında `node "<eklenti>/bin/sdlc.mjs" design-paths --set "<klasör>/"`; sonra
-   `design-status`'u yeniden çalıştır. Kipi bu sırayla seç (süren bir döngü varken gelen yorum o döngüde kalır):
+   görünüyorsa (eski sürümden yükseltilmiş proje) `frontendCode` güvenilmez: bu durumu `frontendCode` `true`
+   say. Ön yüz klasörlerini yalnız belirle, ayarı henüz yazma; ayar `docs/` dışındadır ve onaysız bir işte
+   kaydedilemez. Ayarı Kip 2'nin 7. adımında (onaydan sonra) yaz; tasarım zaten varsa onaylı bir CR veya
+   BRD'de yaz, yoksa onaylanana kadar ertele. Kipi bu sırayla seç (süren bir döngü varken gelen yorum o döngüde kalır):
    - Aktif iş "Tasarım: mevcut ön yüz" CR'ı ise → Kip 2'ye kaldığı yerden devam et (onay ve sonrası dahil).
-   - `cr.designApproval` `Bekliyor` → Kip 3 (`design.exists` `false` ise önce Kip 2).
+   - `cr.designApproval` `Bekliyor` → Kip 3. `design.exists` `false` ise önce `frontendCode`'a göre Kip 1
+     (`false`) veya Kip 2 (`true`), sonra Kip 3.
    - `design.status` `Taslak` (yarım kalmış ya da yeniden açılmış tasarım) → düzeltme döngüsüne (4. adım) devam et.
    - Kullanıcı görünüm veya kullanım hakkında bir şey söylediyse → Kip 4 (`design.exists` `false` ve
      `frontendCode` `true` ise önce Kip 2).
@@ -93,10 +95,14 @@ Tasarım yok ve henüz ön yüz kodu yok (tipik olarak BRD onaylanıp geliştirm
 6. Kullanıcıya sade bir özet sun (renkler, yazılar, ekran düzeni, bulunan tutarsızlıklar) ve "Tasarımı
    onaylıyor musunuz?" diye sor; onay kuralı 5. adımdakiyle aynıdır. Tek bir açık onayla önce `node "<eklenti>/bin/sdlc.mjs" approve`, sonra
    `node "<eklenti>/bin/sdlc.mjs" design-approve` çalıştır.
-7. `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede`, commit, push, ardından
+7. `frontendPaths` boşsa (yükseltilmiş proje) şimdi, onaydan sonra, 1. adımda belirlediğin klasörlerle
+   `node "<eklenti>/bin/sdlc.mjs" design-paths --set "<klasör>/"` çalıştır. Sonra
+   `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede`, commit, push, ardından
    `node "<eklenti>/bin/sdlc.mjs" merge`.
 8. Dönüş: 1. adımda bir CR veya BRD'deysen yeni CR açma; `git checkout <o branch>` ile ona dön,
-   `git merge main` ile tasarım dosyalarını al, origin varsa push et ve o işe kaldığı yerden devam et.
+   `git merge main` ile tasarım dosyalarını al (çakışma olursa, ör. `docs/analysis/INDEX.md`, `sdlc` skill'inin
+   6. adımındaki gibi `docs/` altında iki tarafın satırlarını da koru ve commit et), origin varsa push et ve o
+   işe kaldığı yerden devam et.
    Önceden açık bir iş yoksa kullanıcının asıl isteğine `cr-analysis` ile başla.
 
 ## Kip 3: CR'da yeni ekranın örneği
