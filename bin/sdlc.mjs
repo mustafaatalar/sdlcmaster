@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { initProject, upgradeProject } from '../lib/init.mjs';
+import { copyDesignTemplates, initProject, upgradeProject } from '../lib/init.mjs';
 import {
   APPROVED_STATUSES,
   LIVE_STATUS,
@@ -424,6 +424,13 @@ function designStatus(root) {
 
 function cmdDesignStatus(_args, cwd) {
   return designStatus(requireProject(cwd));
+}
+
+// Eksik tasarım dosyalarını eklenti şablonlarından kopyalar; var olanlara dokunmaz, commit atmaz.
+function cmdDesignInit(_args, cwd) {
+  const root = requireProject(cwd);
+  requireCr(root, "Tasarım dosyaları yalnız bir CR veya BRD branch'inde oluşturulabilir.");
+  return { created: copyDesignTemplates(root) };
 }
 
 function cmdDesignPaths({ opts }, cwd) {
@@ -984,6 +991,7 @@ export const COMMANDS = {
   merge: cmdMerge,
   lesson: cmdLesson,
   'design-status': cmdDesignStatus,
+  'design-init': cmdDesignInit,
   'design-paths': cmdDesignPaths,
   'design-required': cmdDesignRequired,
   'design-approve': cmdDesignApprove,

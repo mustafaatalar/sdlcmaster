@@ -9,6 +9,7 @@ import { initProject } from '../lib/init.mjs';
 import { DESIGN_TEMPLATE_SENTENCE } from '../lib/design.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'sdlc.mjs');
+const TPL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'project');
 const sdlc = (cwd, ...args) => spawnSync('node', [BIN, ...args], { cwd, encoding: 'utf8' });
 const json = (r) => {
   assert.equal(r.status, 0, r.stderr);
@@ -46,6 +47,15 @@ function project() {
 }
 
 const DESIGN_DRAFT = '# Tasarım\n\nKaynak: Yeni tasarım\nDurum: Taslak\n';
+
+// docs/design/ içermeyen, new-cr açılabilen proje (baseline doldurulmuş).
+function projectWithoutDesign() {
+  const dir = makeTempRepo();
+  write(dir, 'docs/analysis/baseline/00-sistem-ozeti.md', '# Sistem Özeti\n\nMevcut sistem.\n');
+  commitAll(dir, 'mevcut sistem');
+  json(sdlc(dir, 'new-cr', '--title', 'Tasarım Kurulumu'));
+  return dir;
+}
 
 test('design-status: yeni projede ön yüz yok, tasarım yok, iş yok', () => {
   const dir = project();
@@ -324,6 +334,37 @@ test('design-open: dizin adı .html ve .txt hedefli sembolik link reddedilir', (
   r = sdlcEnv(dir, { SDLC_OPEN: 'false' }, 'design-open', 'docs/design/ornekler/link.html');
   assert.equal(r.status, 1);
   assert.match(r.stderr, /Örnek sayfa \.html uzantılı olmalı\./);
+});
+
+test('design-init: eksik tasarım dosyalarını şablondan oluşturur; ikinci çalıştırmada created []', () => {
+  const dir = projectWithoutDesign();
+
+  assert.deepEqual(json(sdlc(dir, 'design-init')), {
+    created: ['docs/design/tasarim.md', 'docs/design/kurallar.md', 'docs/design/ornekler/.gitkeep'],
+  });
+  const tpl = (rel) => fs.readFileSync(path.join(TPL, ...rel.split('/')), 'utf8');
+  assert.equal(read(dir, 'docs/design/tasarim.md'), tpl('docs/design/tasarim.md'));
+  assert.equal(read(dir, 'docs/design/kurallar.md'), tpl('docs/design/kurallar.md'));
+  assert.equal(read(dir, 'docs/design/ornekler/.gitkeep'), '');
+
+  assert.deepEqual(json(sdlc(dir, 'design-init')), { created: [] });
+});
+
+test("design-init: var olan tasarim.md'yi değiştirmez", () => {
+  const dir = projectWithoutDesign();
+  const custom = '# Özel Tasarım\n\nDurum: Taslak\n';
+  write(dir, 'docs/design/tasarim.md', custom);
+
+  assert.deepEqual(json(sdlc(dir, 'design-init')).created, ['docs/design/kurallar.md', 'docs/design/ornekler/.gitkeep']);
+  assert.equal(read(dir, 'docs/design/tasarim.md'), custom);
+});
+
+test("design-init: CR/BRD branch'i yokken (main) çıkış 1, dosya yazmaz", () => {
+  const dir = makeTempRepo();
+  const r = sdlc(dir, 'design-init');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Tasarım dosyaları yalnız bir CR veya BRD branch'inde oluşturulabilir\./);
+  assert.equal(fs.existsSync(path.join(dir, 'docs', 'design')), false);
 });
 
 test('status: design alanı içerir', () => {

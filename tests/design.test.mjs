@@ -112,6 +112,105 @@ test('setDesignStatus setStatus gibi davranır', () => {
   assert.ok(out.includes('Tarih: 2026-01-01\n'));
 });
 
+test('clearApproval yalnız başlıktaki Onaylayan/Tarih satırlarını siler; gövdedekiler kalır', () => {
+  const md = [
+    '# Tasarım',
+    '',
+    'Kaynak: Yeni tasarım',
+    'Durum: Onaylandı',
+    'Onaylayan: Ali',
+    'Tarih: 2026-01-01',
+    '',
+    '## 9. Geri bildirim geçmişi',
+    '',
+    'Tarih: 2026-11-10',
+    'Onaylayan: Ayşe',
+    '',
+  ].join('\n');
+  assert.equal(
+    clearApproval(md),
+    [
+      '# Tasarım',
+      '',
+      'Kaynak: Yeni tasarım',
+      'Durum: Onaylandı',
+      '',
+      '## 9. Geri bildirim geçmişi',
+      '',
+      'Tarih: 2026-11-10',
+      'Onaylayan: Ayşe',
+      '',
+    ].join('\n'),
+  );
+});
+
+test('clearApproval başlığın son satırıysa gövdeyle arada fazladan satır bırakmaz', () => {
+  assert.equal(
+    clearApproval('Durum: Onaylandı\nOnaylayan: Ali\nTarih: 2026-01-01\n## 1\n'),
+    'Durum: Onaylandı\n## 1\n',
+  );
+  assert.equal(clearApproval('Durum: Onaylandı\nOnaylayan: Ali\nTarih: 2026-01-01'), 'Durum: Onaylandı\n');
+});
+
+test('setDesignStatus: Tarih yalnız gövdedeyse başlığa Onaylayan/Tarih ekler, gövde değişmez', () => {
+  const md = [
+    '# Tasarım',
+    '',
+    'Kaynak: Yeni tasarım',
+    'Durum: Taslak',
+    '',
+    '## 9. Geri bildirim geçmişi',
+    '',
+    'Tarih: 2026-11-10',
+    '',
+  ].join('\n');
+  assert.equal(
+    setDesignStatus(md, 'Onaylandı', { approver: 'Ali', date: '2026-12-01' }),
+    [
+      '# Tasarım',
+      '',
+      'Kaynak: Yeni tasarım',
+      'Durum: Onaylandı',
+      'Onaylayan: Ali',
+      'Tarih: 2026-12-01',
+      '',
+      '## 9. Geri bildirim geçmişi',
+      '',
+      'Tarih: 2026-11-10',
+      '',
+    ].join('\n'),
+  );
+});
+
+test("setDesignStatus: Durum yalnız gövdedeyse hata verir, gövdeye yazmaz", () => {
+  assert.throws(() => setDesignStatus('# Tasarım\n\n## 1\n\nDurum: Taslak\n', 'Onaylandı'), /Durum/);
+});
+
+test('parseDesign gövdedeki Durum/Kaynak satırlarını başlık sanmaz', () => {
+  assert.deepEqual(parseDesign('# Tasarım\n\n## 1. Genel\n\nKaynak: Gövdeden\nDurum: Onaylandı\n'), {
+    exists: true,
+    source: null,
+    status: null,
+  });
+  assert.equal(parseDesign('# Tasarım\n\nDurum: Taslak\n\n## 1. Genel\n\nDurum: Onaylandı\n').status, 'Taslak');
+});
+
+test('CRLF: setDesignStatus eklenen satırlarda CRLF korur, gövdeye dokunmaz', () => {
+  const md =
+    '# Tasarım\r\n\r\nKaynak: Yeni tasarım\r\nDurum: Taslak\r\n\r\n## 9. Geri bildirim geçmişi\r\n\r\nTarih: 2026-11-10\r\n';
+  const out = setDesignStatus(md, 'Onaylandı', { approver: 'Ali', date: '2026-12-01' });
+  assert.equal(
+    out,
+    '# Tasarım\r\n\r\nKaynak: Yeni tasarım\r\nDurum: Onaylandı\r\nOnaylayan: Ali\r\nTarih: 2026-12-01\r\n\r\n## 9. Geri bildirim geçmişi\r\n\r\nTarih: 2026-11-10\r\n',
+  );
+  assert.equal(/(?<!\r)\n/.test(out), false, 'tek başına \\n kalmamalı');
+  assert.equal(parseDesign(out).status, 'Onaylandı');
+  assert.equal(
+    clearApproval(out),
+    '# Tasarım\r\n\r\nKaynak: Yeni tasarım\r\nDurum: Onaylandı\r\n\r\n## 9. Geri bildirim geçmişi\r\n\r\nTarih: 2026-11-10\r\n',
+  );
+});
+
 test('readDesign dosya yok ve main yok → yok, hata yok', () => {
   const root = makeTempRepo({ branch: 'cr/001-x' });
   git(root, 'branch', '-D', 'main');
