@@ -30,3 +30,8 @@ test('shellFor: win32 önce CLAUDE_CODE_GIT_BASH_PATH, sonra PATH\'teki bash (WS
   assert.equal(shellFor({ platform: 'win32', env: {}, exists: () => true, where: () => [wsl] }), null);
   assert.equal(shellFor({ platform: 'win32', env: {}, exists: () => true, where: () => [] }), null);
 });
+
+test('runCommand: env süreç ortamına eklenir', () => {
+  const r = runCommand('node -e "process.exit(process.env.X===\'1\'?0:1)"', os.tmpdir(), { X: '1' });
+  assert.equal(r.ok, true);
+});

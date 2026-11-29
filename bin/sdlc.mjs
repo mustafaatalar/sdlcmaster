@@ -21,6 +21,7 @@ import { sdlcRootOf, toplevelOf } from '../lib/project.mjs';
 import { runCommand } from '../lib/run.mjs';
 import { appendLesson } from '../lib/lessons.mjs';
 import { crState } from '../lib/cr.mjs';
+import { DockerError, checkCompose, composeConfig, composeFile, hasDb } from '../lib/docker.mjs';
 import { fileURLToPath } from 'node:url';
 
 class CliError extends Error {}
@@ -388,6 +389,23 @@ function cmdAcCheck(_args, cwd) {
   return { kind: cr.kind, required, missing };
 }
 
+function cmdDockerCheck(_args, cwd) {
+  const root = requireProject(cwd);
+  const file = composeFile(root);
+  if (file === null) fail("Proje kökünde docker-compose.yml (ya da compose.yml) yok. Docker sözleşmesi için önce bu dosya yazılmalı.");
+  const { deploy } = loadConfig(root);
+  let cfg;
+  try {
+    cfg = composeConfig(root, [file]);
+  } catch (e) {
+    if (e instanceof DockerError) fail(e.message);
+    throw e;
+  }
+  const violations = checkCompose(cfg, { service: deploy.service, port: deploy.port });
+  if (violations.length) fail(violations.join('\n'));
+  return { file, service: deploy.service, db: hasDb(cfg), violations };
+}
+
 export const COMMANDS = {
   init: cmdInit,
   'new-cr': cmdNewCr,
@@ -398,6 +416,7 @@ export const COMMANDS = {
   merge: cmdMerge,
   lesson: cmdLesson,
   'ac-check': cmdAcCheck,
+  'docker-check': cmdDockerCheck,
 };
 
 export function main(argv, cwd = process.cwd()) {

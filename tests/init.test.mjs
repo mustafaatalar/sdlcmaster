@@ -116,3 +116,20 @@ test('CLI init: master veya main dışı branch\'te reddeder, hiçbir şey oluş
   git(f, 'checkout', '-q', 'main');
   assert.equal(sdlc(f, 'init', '--name', 'x', '--test-command', 'npm test').status, 0);
 });
+
+test('initProject: .gitignore yoksa oluşturur; varsa eksik iki satırı ekler, tekrarda değişmez', () => {
+  const GI = ['.sdlc/secrets.env', '.sdlc/*.override.yml'];
+  const r1 = tmp();
+  assert.ok(initProject(r1, { name: 'p', testCommand: 'npm test' }).created.includes('.gitignore'));
+  const lines = fs.readFileSync(path.join(r1, '.gitignore'), 'utf8').split('\n');
+  for (const l of GI) assert.ok(lines.includes(l), l);
+  const r2 = tmp();
+  fs.writeFileSync(path.join(r2, '.gitignore'), 'node_modules\n');
+  const res = initProject(r2, { name: 'p', testCommand: 'npm test' });
+  assert.ok(res.updated.includes('.gitignore'));
+  const body = fs.readFileSync(path.join(r2, '.gitignore'), 'utf8');
+  assert.equal(body, `node_modules\n${GI.join('\n')}\n`);
+  const again = initProject(r2, { name: 'p', testCommand: 'npm test' });
+  assert.ok(!again.updated.includes('.gitignore'));
+  assert.equal(fs.readFileSync(path.join(r2, '.gitignore'), 'utf8'), body);
+});
