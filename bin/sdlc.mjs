@@ -29,6 +29,7 @@ import { appendLesson } from '../lib/lessons.mjs';
 import {
   DESIGN_REL,
   RULES_REL,
+  SAMPLES_REL,
   clearApproval,
   frontendCode,
   parseDesign,
@@ -37,6 +38,7 @@ import {
   setDesignApproval,
   setDesignStatus,
 } from '../lib/design.mjs';
+import { openFile } from '../lib/open.mjs';
 import { approvalError, crState } from '../lib/cr.mjs';
 import { DockerError, checkCompose, composeConfig, composeFile, composeRun, hasDb } from '../lib/docker.mjs';
 import { waitHealthy } from '../lib/health.mjs';
@@ -511,6 +513,34 @@ function cmdDesignRule({ opts }, cwd) {
   return { path: RULES_REL, date, who };
 }
 
+const SAMPLE_OUTSIDE_MSG = 'Örnek sayfa docs/design/ornekler/ altında olmalı.';
+
+// Örnek sayfayı tarayıcıda açar. Gerçek yol (sembolik linkler çözülmüş) ornekler/ altında ve .html
+// olmalı; açıcı başarısız olsa bile çıkış 0'dır (opened: false).
+function cmdDesignOpen({ positional }, cwd) {
+  const root = requireProject(cwd);
+  const given = positional[0];
+  if (given === undefined || given === '') fail('Kullanım: sdlc design-open <dosya>.');
+  const file = path.resolve(root, given);
+  let real;
+  try {
+    real = fs.realpathSync(file);
+  } catch {
+    fail(`Örnek sayfa bulunamadı: ${file}`);
+  }
+  let samples = null;
+  try {
+    samples = fs.realpathSync(path.join(root, ...SAMPLES_REL.split('/')));
+  } catch {
+    samples = null;
+  }
+  const rel = samples === null ? null : path.relative(samples, real);
+  const inside = rel !== null && rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  if (!inside) fail(SAMPLE_OUTSIDE_MSG);
+  if (path.extname(file).toLowerCase() !== '.html') fail('Örnek sayfa .html uzantılı olmalı.');
+  return { path: file, opened: openFile(file) };
+}
+
 function cmdAcCheck(_args, cwd) {
   const root = requireProject(cwd);
   const cr = requireCr(root, 'Kabul kriterleri yalnızca bir CR veya BRD branch\'inde kontrol edilebilir.');
@@ -958,6 +988,7 @@ export const COMMANDS = {
   'design-approve': cmdDesignApprove,
   'design-reopen': cmdDesignReopen,
   'design-rule': cmdDesignRule,
+  'design-open': cmdDesignOpen,
   'ac-check': cmdAcCheck,
   'docker-check': cmdDockerCheck,
   preview: cmdPreview,

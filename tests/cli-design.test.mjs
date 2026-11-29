@@ -14,6 +14,16 @@ const json = (r) => {
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 };
+const sdlcEnv = (cwd, env, ...args) => spawnSync('node', [BIN, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...env } });
+const posixSkip = process.platform === 'win32' ? 'win32: sahte açıcı POSIX betiği' : false;
+
+// Argümanını SDLC_OPEN_ARG dosyasına yazan sahte tarayıcı açıcısı.
+function fakeOpener(dir) {
+  const out = path.join(dir, 'acici-arg.txt');
+  const script = path.join(dir, 'sahte-acici.sh');
+  fs.writeFileSync(script, '#!/bin/sh\nprintf \'%s\' "$1" > "$SDLC_OPEN_ARG"\n', { mode: 0o755 });
+  return { script, out };
+}
 
 const read = (dir, rel) => fs.readFileSync(path.join(dir, rel), 'utf8');
 const write = (dir, rel, text) => {
@@ -217,6 +227,72 @@ test('design-rule: kuralı tarih ve kişiyle ekler; eksik bayrakta hata', () => 
 
   assert.equal(sdlc(dir, 'design-rule', '--rule', 'x').status, 1);
   assert.equal(sdlc(dir, 'design-rule', '--context', 'x').status, 1);
+});
+
+test('design-open: SDLC_OPEN sahtesine mutlak yolu verir, opened true', { skip: posixSkip }, () => {
+  const dir = project();
+  const { script, out } = fakeOpener(dir);
+  const rel = 'docs/design/ornekler/a.html';
+  write(dir, rel, '<h1>a</h1>\n');
+  const env = { SDLC_OPEN: script, SDLC_OPEN_ARG: out };
+
+  const r = sdlcEnv(dir, env, 'design-open', rel);
+  assert.equal(r.status, 0, r.stderr);
+  const result = JSON.parse(r.stdout);
+  assert.equal(result.opened, true);
+  assert.ok(path.isAbsolute(result.path));
+  assert.equal(fs.realpathSync(result.path), fs.realpathSync(path.join(dir, rel)));
+  assert.equal(fs.readFileSync(out, 'utf8'), result.path);
+
+  const abs = path.join(dir, rel);
+  const r2 = sdlcEnv(dir, env, 'design-open', abs);
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.equal(JSON.parse(r2.stdout).opened, true);
+  assert.equal(fs.readFileSync(out, 'utf8'), JSON.parse(r2.stdout).path);
+});
+
+test('design-open: açıcı başarısızsa çıkış 0, opened false', { skip: posixSkip }, () => {
+  const dir = project();
+  write(dir, 'docs/design/ornekler/a.html', '<h1>a</h1>\n');
+  const r = sdlcEnv(dir, { SDLC_OPEN: 'false' }, 'design-open', 'docs/design/ornekler/a.html');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).opened, false);
+});
+
+test('design-open: örnekler dışındaki ve olmayan dosya hata verir', () => {
+  const dir = project();
+  write(dir, 'docs/design/x.html', '<h1>x</h1>\n');
+
+  let r = sdlc(dir, 'design-open', 'docs/design/x.html');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Örnek sayfa docs\/design\/ornekler\/ altında olmalı\./);
+
+  r = sdlc(dir, 'design-open', '../../etc/x.html');
+  assert.equal(r.status, 1);
+
+  r = sdlc(dir, 'design-open', 'docs/design/ornekler/yok.html');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^Örnek sayfa bulunamadı: /m);
+});
+
+test('design-open: dışarıyı gösteren sembolik link hata verir', () => {
+  const dir = project();
+  write(dir, 'docs/design/disari.html', '<h1>d</h1>\n');
+  const linkDir = path.join(dir, 'docs/design/ornekler');
+  fs.mkdirSync(linkDir, { recursive: true });
+  fs.symlinkSync(path.join(dir, 'docs/design/disari.html'), path.join(linkDir, 'link.html'));
+
+  const r = sdlc(dir, 'design-open', 'docs/design/ornekler/link.html');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Örnek sayfa docs\/design\/ornekler\/ altında olmalı\./);
+});
+
+test('design-open: .html olmayan dosya hata verir', () => {
+  const dir = project();
+  write(dir, 'docs/design/ornekler/a.txt', 'deneme\n');
+  const r = sdlc(dir, 'design-open', 'docs/design/ornekler/a.txt');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /html/);
 });
 
 test('status: design alanı içerir', () => {
