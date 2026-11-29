@@ -249,3 +249,56 @@ test('server add-key: dosya içeriği stdin ile gider → { added }', { skip: wi
   assert.equal(noArg.status, 1);
   assert.match(noArg.stderr, /add-key <dosya>/);
 });
+
+test('deploy --verify: sunucudaki sürüm local main ucu değilse durumlar işaretlenmez, commit yok', { skip: win }, async () => {
+  const { dir } = project();
+  const old = git(dir, 'rev-parse', 'HEAD').trim();
+  fs.writeFileSync(path.join(dir, 'yeni.txt'), 'x');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-m', 'sonraki iş');
+  git(dir, 'push', 'origin', 'main');
+  const before = git(dir, 'rev-parse', 'HEAD').trim();
+  const live = await liveServer(old);
+  const f = fakes();
+  try {
+    const r = await runCli(dir, f, { FAKE_REMOTE_STATUS: pending(old, live.url) }, '--verify');
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout);
+    assert.equal(out.verified, true);
+    assert.equal(out.statusesUpdated, false);
+    assert.deepEqual(out.live, []);
+    assert.ok(remoteCmds(f).includes(`${RC} confirm deneme`));
+    assert.equal(status(dir, BRD_DOC), 'Geliştirmede');
+    assert.equal(git(dir, 'rev-parse', 'HEAD').trim(), before);
+  } finally {
+    await live.close();
+  }
+});
+
+test('deploy --verify: main origin/main ile aynı değilse durumlar işaretlenmez', { skip: win }, async () => {
+  const { dir } = project();
+  const head = git(dir, 'rev-parse', 'HEAD').trim();
+  git(dir, 'reset', '--hard', 'HEAD~1');
+  git(dir, 'push', '-f', 'origin', 'main');
+  git(dir, 'reset', '--hard', head);
+  const live = await liveServer(head);
+  const f = fakes();
+  try {
+    const r = await runCli(dir, f, { FAKE_REMOTE_STATUS: pending(head, live.url) }, '--verify');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(JSON.parse(r.stdout).statusesUpdated, false);
+    assert.equal(status(dir, BRD_DOC), 'Geliştirmede');
+  } finally {
+    await live.close();
+  }
+});
+
+test('deploy --rollback --with-db: previousHealthy:false sessiz başarı değildir', { skip: win }, async () => {
+  const { dir } = project();
+  const f = fakes();
+  const rb = JSON.stringify({ ok: true, current: 'r1', dbRestored: true, backup: 'b', backupDate: 'd', previousHealthy: false, message: 'm' });
+  const r = await runCli(dir, f, { FAKE_REMOTE_ROLLBACK: rb }, '--rollback', '--with-db');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /veritabanı dahil/);
+  assert.match(r.stderr, /önceki sürüm açılmadı/);
+});

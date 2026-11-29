@@ -611,6 +611,15 @@ async function opVerify(root, config, deploy, project) {
   if (branch !== 'main') skip = `Sürüm doğrulandı ve onaylandı; ancak iş kalemlerinin durumu güncellenemedi: şu anki branch ${branch ?? '(yok)'}, durum güncellemesi yalnız main'de yapılır. main'e geçip (temiz ağaçta) yeniden deploy edildiğinde durumlar Canlıda (dev) olur.`;
   else if (gitRun(root, ['status', '--porcelain']).out !== '') skip = 'Sürüm doğrulandı ve onaylandı; ancak çalışma dizininde kaydedilmemiş değişiklikler var, iş kalemlerinin durumu güncellenmedi. Değişiklikleri commit edip main\'den yeniden deploy edildiğinde durumlar Canlıda (dev) olur.';
   else if (!hasOrigin(root)) skip = 'Sürüm doğrulandı ve onaylandı; ancak ortak git deposu (origin) yok, iş kalemlerinin durumu güncellenmedi.';
+  else if (git(root, 'rev-parse', 'HEAD') !== sha) {
+    skip = `Sürüm doğrulandı ve onaylandı; ancak sunucudaki sürüm (${sha.slice(0, 7)}) yerel main'in ucu (${git(root, 'rev-parse', '--short', 'HEAD')}) değil, iş kalemlerinin durumu güncellenmedi (deploy edilmemiş işler canlı işaretlenmesin). Durumlar sonraki başarılı deploy'da Canlıda (dev) olur.`;
+  } else {
+    const fetched = gitRun(root, ['fetch', '--quiet', 'origin']);
+    const om = gitRun(root, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main']);
+    if (!fetched.ok || !om.ok || om.out !== sha) {
+      skip = "Sürüm doğrulandı ve onaylandı; ancak yerel main, origin/main ile aynı değil, iş kalemlerinin durumu güncellenmedi. 'git pull' / 'git push' ile eşitleyip yeniden deploy edildiğinde durumlar Canlıda (dev) olur.";
+    }
+  }
   const done = await confirmAndMarkLive(root, deploy, project, { url: st.url, release: st.current, skipStatuses: skip });
   return { verified: true, live: done.live, ...(done.statusesUpdated ? {} : { statusesUpdated: false, note: done.note }) };
 }
@@ -618,6 +627,7 @@ async function opVerify(root, config, deploy, project) {
 async function opRollback(config, deploy, project, withDb) {
   if (withDb) {
     const r = await callRemote(deploy, ['rollback', project]);
+    if (r.previousHealthy === false) fail(`Geri alma tamamlandı (veritabanı dahil, sürüm ${r.current}), ancak önceki sürüm açılmadı; sunucu kontrol edilmeli.`);
     return { current: r.current, dbRestored: r.dbRestored === true, backup: r.backup ?? null, backupDate: r.backupDate ?? null };
   }
   const r = await callRemote(deploy, ['rollback', project, '--app-only']);
