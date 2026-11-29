@@ -112,6 +112,35 @@ test('loadConfig: deploy nesne değilse hata', () => {
   }
 });
 
+test('loadConfig: deploy.host geçerli biçimleri kabul eder', () => {
+  for (const host of ['1.2.3.4', 'example.com', 'host-name', '2001:db8::1', '_x']) {
+    const root = tempDir();
+    writeConfig(root, { ...baseCfg, deploy: { host } });
+    assert.equal(loadConfig(root).deploy.host, host);
+  }
+});
+
+test('loadConfig: geçersiz deploy.host hata verir (tire ile başlayamaz, sınırlı karakterler)', () => {
+  for (const host of ['-x', 'a b', 'a/b', 'a@b', 'örnek.com', 'host$']) {
+    const root = tempDir();
+    writeConfig(root, { ...baseCfg, deploy: { host } });
+    assert.throws(() => loadConfig(root), /deploy\.host/);
+  }
+});
+
+test('loadConfig: deploy.user biçimi denetlenir', () => {
+  for (const user of ['deploy', '_x', 'a-1', 'a_b']) {
+    const root = tempDir();
+    writeConfig(root, { ...baseCfg, deploy: { user } });
+    assert.equal(loadConfig(root).deploy.user, user);
+  }
+  for (const user of ['Deploy', '1x', 'a b', 'a@b', '']) {
+    const root = tempDir();
+    writeConfig(root, { ...baseCfg, deploy: { user } });
+    assert.throws(() => loadConfig(root), /deploy\.user/);
+  }
+});
+
 test('projectSlug: ad slug\'a çevrilir', () => {
   assert.equal(projectSlug({ name: 'Yelken Eğitim' }), 'yelken-egitim');
 });

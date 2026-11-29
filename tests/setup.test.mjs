@@ -148,6 +148,24 @@ test('setup: iki kez çalıştırma — tek include, sdlc-remote gömülü içer
   assert.equal(fs.statSync(path.dirname(h.auth)).mode & 0o777, 0o700);
 });
 
+test('setup: var olan authorized_keys anahtar eklenmeden önce 600 yapılır ve sahipliği onarılır', opts, () => {
+  const h = makeHost();
+  fs.mkdirSync(path.dirname(h.auth), { recursive: true });
+  fs.writeFileSync(h.auth, 'ssh-rsa AAAAB3 eski@pc\n');
+  fs.chmodSync(h.auth, 0o644);
+  const r = runSetup(h);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(fs.statSync(h.auth).mode & 0o777, 0o600);
+  assert.match(read(h.auth), /eski@pc/);
+  assert.match(read(h.auth), new RegExp(KEY.split(' ')[1]));
+
+  const src = read(path.join(ROOT, 'server', 'setup.sh'));
+  const step = src.slice(src.indexOf('step "anahtar"'), src.indexOf('step "rapor"'));
+  const chown = step.indexOf('chown "$DEPLOY_USER:$DEPLOY_USER" "$AUTH"');
+  const add = step.indexOf('"$remote_file" add-key');
+  assert.ok(chown >= 0 && add >= 0 && chown < add, 'anahtar eklenmeden önce chown yapılmalı');
+});
+
 test('setup: mevcut ports.tsv, nginx siteleri ve authorized_keys korunur; sdlc dışı siteler raporlanır', opts, () => {
   const h = makeHost();
   fs.mkdirSync(path.join(h.nginxEtc, 'sites-enabled'), { recursive: true });
@@ -306,6 +324,26 @@ test('setup: Docker var ama compose yok → net hata, paketlere dokunulmaz', opt
   assert.doesNotMatch(r.stdout, /apt-get .*docker/);
 });
 
+test('setup: Docker Compose 2.24 altındaysa durur, paketlere dokunmaz', opts, () => {
+  const h = makeHost();
+  h.fake('docker', 'case "$*" in "compose version") echo "Docker Compose version v2.20.1" ;; "ps --format {{.Names}}") exit 0 ;; *) exit 0 ;; esac');
+  const r = runSetup(h);
+  assert.equal(r.code, 1);
+  assert.equal(r.json.ok, false);
+  assert.match(r.json.message, /2\.24/);
+  assert.match(r.json.message, /compose/i);
+  assert.doesNotMatch(r.stdout, /docker-ce/);
+  assert.doesNotMatch(r.stdout, /^> plan: apt-get .*docker/m);
+});
+
+test('setup: Docker Compose 2.24 ve üstü kabul edilir', opts, () => {
+  const h = makeHost();
+  h.fake('docker', 'case "$*" in "compose version") echo "Docker Compose version v2.24.0" ;; "ps --format {{.Names}}") exit 0 ;; *) exit 0 ;; esac');
+  const r = runSetup(h);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(r.json.ok, true);
+});
+
 test('setup: zorlanan adım hatası son satırda {"ok":false,"step":…} üretir', opts, () => {
   const h = makeHost();
   const r = runSetup(h, { env: { SDLC_SETUP_FAIL_STEP: 'paketler' } });
@@ -351,6 +389,13 @@ test('setup.sh: json_words glob genişletmez; chown -R yok', opts, () => {
   assert.ok(fn, 'json_words bulunamadı');
   assert.match(fn[0], /set -f/);
   assert.doesNotMatch(src, /chown\s+-R/);
+});
+
+test('setup.sh: nginx include etkinliği nginx -T ile doğrulanır; certbot yenileme deploy-hook taşır', opts, () => {
+  const src = read(path.join(ROOT, 'server', 'setup.sh'));
+  assert.match(src, /nginx -T 2> \/dev\/null \| grep -q ['"]?sdlc-sites/);
+  assert.match(src, /conf\.d\/\*\.conf/);
+  assert.match(src, /--deploy-hook "systemctl reload nginx"/);
 });
 
 // ---------------------------------------------------------------- CLI

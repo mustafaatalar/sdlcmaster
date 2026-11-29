@@ -38,6 +38,17 @@ test('geçersiz stdin geçer', () => {
   assert.equal(runHook(HOOK, 'x').code, 0);
 });
 
+test('sdlc komutları (deploy, server add-key, server setup) SDLC projesinde geçer', () => {
+  const d = makeTempRepo();
+  for (const c of [
+    'node /x/bin/sdlc.mjs deploy',
+    'node /x/bin/sdlc.mjs server add-key ~/.ssh/id_ed25519.pub',
+    'node /x/bin/sdlc.mjs server setup --host 1.2.3.4 --email a@b.c --key ~/.ssh/id_ed25519.pub',
+  ]) {
+    assert.equal(run(d, c).code, 0, c);
+  }
+});
+
 test('sshpass, autossh, sarmalayıcılar ve boru/heredoc ile kabuk engellenir', () => {
   const d = makeTempRepo();
   for (const c of ['sshpass -p X ssh u@h ls', 'sshpass -p X rsync a b', 'autossh h', 'rsync -avze ssh a b', 'command ssh h',

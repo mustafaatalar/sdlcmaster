@@ -192,7 +192,7 @@ test('baseline-analysis BRD\'den türet modu; project-init sonraki adımı söyl
 test('sdlc: deploy ve önizleme akışına yönlendirir, eski "henüz kurulu değil" kalmaz', () => {
   const md = skill('sdlc');
   assert.doesNotMatch(md, /henüz kurulu değil/, 'eski "henüz kurulu değil" cümlesi kalmamalı');
-  for (const s of ['deploy` skill', 'Önizlemede', 'Bilgisayarında açayım mı?', 'onay']) {
+  for (const s of ['deploy` skill', 'Önizlemede', 'Bilgisayarında açayım mı?', 'onay', 'preview --stop']) {
     assert.ok(md.includes(s), `sdlc "${s}" içermeli`);
   }
   // "Önizlemede" rotası preview sonrası kullanıcı onayını bekler; onay gelince birleştirmeye geçilir.
@@ -206,6 +206,7 @@ test('deploy: önizleme, dağıtım, doğrulama, geri alma ve gizli değer akı�
     'preview', '--stop', '--clean', 'docker-check', '--status', '--verify', '--rollback', '--with-db',
     '--backup-info', 'env set', '.sdlc/secrets.env', 'run_in_background', 'BASE_URL', 'CR',
     'container_name', 'ports', 'env_file', 'deploy.service', 'deploy.port', 'required: false',
+    'Docker ile yayın', 'init --upgrade',
   ]) {
     assert.ok(md.includes(s), `deploy "${s}" içermeli`);
   }
@@ -220,10 +221,12 @@ test('server-setup: root SSH, sunucu adresi/e-posta, existing raporu ve add-key'
   const md = skill('server-setup');
   for (const s of [
     'root', '--host', '--email', 'server setup', 'server add-key', 'existing', '9100', 'şifre',
-    "Let's Encrypt", 'root girişini kapat', 'kullanıcı', 'deploy.host', 'deploy.user', 'DNS A kaydı',
+    "Let's Encrypt", 'kullanım koşullar', 'root girişini kapat', 'kullanıcı', 'deploy.host', 'deploy.user',
+    'DNS A kaydı', 'Docker ile yayın', 'init --upgrade',
   ]) {
     assert.ok(md.includes(s), `server-setup "${s}" içermeli`);
   }
+  assert.doesNotMatch(md, /ya da `project-init` ile/, 'mevcut projede project-init önerilmemeli');
 });
 
 test('koruma kuralı: sunucuya elle bağlanma; deploy, durum, geri alma ve gizli değerler yalnız sdlc komutlarıyla', () => {

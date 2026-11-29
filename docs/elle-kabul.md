@@ -123,3 +123,13 @@ Sonuç: Bekliyor (Windows)
 
 Sonuç: Bekliyor (macOS)
 Sonuç: Bekliyor (Windows)
+
+## Senaryo 14: Windows dizüstünden deploy (shell entrypoint, Türkçe ad)
+
+- Windows dizüstünde Git Bash ve OpenSSH kurulu; projede `entrypoint.sh` gibi bir shell entrypoint'i ve
+  Türkçe karakterli bir `git config user.name` (ör. "Ayşe Öztürk") tanımlı. Claude'a yazın: `Deploy et.`
+- Beklenen görünür sonuç: `git archive` CRLF üretmez; sunucudaki Linux container'ı shell entrypoint'ini
+  çalıştırabilir (satır sonu hatası yok). Sunucudaki `release.json` içindeki `by` alanında ve `deploy.log`
+  satırında kullanıcının Türkçe adı bozulmadan görünür; `--by` değeri kabuktan doğru geçer.
+
+Sonuç: Bekliyor (Windows)

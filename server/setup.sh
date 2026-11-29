@@ -201,8 +201,20 @@ main() {
 
   step "paketler"
   # Docker Engine + compose eklentisi: resmi apt deposu; compose zaten çalışıyorsa dokunulmaz.
+  # Deploy hattı compose 2.24+ gerektirir (--project-directory davranışı); eski sürümde paketlere dokunmadan durulur.
   if command -v docker > /dev/null 2>&1 && docker compose version > /dev/null 2>&1 < /dev/null; then
-    say "Docker Compose hazır; Docker kurulumu atlandı"
+    compose_v=$(docker compose version < /dev/null 2> /dev/null | awk 'match($0, /[0-9]+\.[0-9]+/) { print substr($0, RSTART, RLENGTH); exit }')
+    case "$compose_v" in
+      *.*) compose_major=${compose_v%%.*}; compose_minor=${compose_v#*.} ;;
+      *) compose_major=""; compose_minor="" ;;
+    esac
+    case "${compose_major:-x}${compose_minor:-x}" in
+      *[!0-9]*) die "Docker Compose sürümü okunamadı; deploy için Docker Compose 2.24 ya da üstü gerekli. Sistemdeki Docker'a ve paketlere dokunulmadı." ;;
+    esac
+    if [ "$compose_major" -lt 2 ] || { [ "$compose_major" -eq 2 ] && [ "$compose_minor" -lt 24 ]; }; then
+      die "Docker Compose sürümü 2.24 ya da üstü olmalı (bulunan: $compose_v); sistemdeki Docker'a ve paketlere dokunulmadı. Docker'ı resmi depodan güncelleyin (https://docs.docker.com/engine/install/)."
+    fi
+    say "Docker Compose hazır (sürüm $compose_v); Docker kurulumu atlandı"
   else
     if command -v docker > /dev/null 2>&1; then
       die "Docker kurulu ancak 'docker compose' eklentisi yok; sistemdeki Docker'a ve paketlere dokunulmadı. Docker'ı resmi depodan güncelleyin ya da docker-compose-plugin paketini kurun (https://docs.docker.com/engine/install/)."
@@ -320,7 +332,7 @@ if [[ \$1 == *[[:cntrl:]]* ]] || [[ ! \$1 =~ \$re ]]; then
   echo "Geçersiz alan adı: \$1" >&2
   exit 2
 fi
-exec /usr/bin/certbot certonly --webroot -w '$ACME_DIR' -d "\$1" --non-interactive
+exec /usr/bin/certbot certonly --webroot -w '$ACME_DIR' -d "\$1" --non-interactive --deploy-hook "systemctl reload nginx"
 EOF
   chmod 755 "$certbot_tmp"
   mv "$certbot_tmp" "$certbot_wrapper"
@@ -384,6 +396,12 @@ EOF
     fi
   fi
   say "nginx include hazır: $include_file"
+  # conf.d devre dışıysa (nginx.conf içinde include yok) yazdığımız dosya etkisiz kalır; sessizce geçme.
+  if ! is_dry; then
+    if ! nginx -T 2> /dev/null | grep -q sdlc-sites; then
+      fail_json "nginx yapılandırması conf.d/*.conf dosyalarını içermiyor (nginx.conf içinde 'include $NGINX_ETC/conf.d/*.conf;' satırı yok); sdlc include etkin değil, kurulum durduruldu."
+    fi
+  fi
 
   # ---------------------------------------------------------------- sdlc-remote (gömülü)
 
@@ -457,6 +475,14 @@ EOF
       [ -e "$f" ] || continue
       chown "$DEPLOY_USER:$DEPLOY_USER" "$f" 2> /dev/null || true
     done
+  fi
+  # Önceki bir çalıştırmadan kalan root sahipli authorized_keys deploy tarafından yazılamaz; anahtar
+  # eklenmeden önce sahiplik ve izin onarılır.
+  if [ -f "$AUTH" ]; then
+    chmod 600 "$AUTH" 2> /dev/null || true
+    if ! is_dry; then
+      chown "$DEPLOY_USER:$DEPLOY_USER" "$AUTH" 2> /dev/null || true
+    fi
   fi
   key_result=""
   if is_dry; then

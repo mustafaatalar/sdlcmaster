@@ -168,6 +168,16 @@ test('deploy --rollback: uzak hata (önceki sürüm yok) mesajla çıkar', { ski
   assert.match(r.stderr, /Geri dönülecek önceki sürüm yok\./);
 });
 
+test('deploy --rollback: ilk deploy kapatıldığında mesajı ve firstDeploy bilgisini gösterir', { skip: win }, async () => {
+  const { dir } = project();
+  const f = fakes();
+  const rb = JSON.stringify({ ok: true, current: null, dbRestored: false, previousHealthy: null, firstDeploy: true, message: 'İlk deploy başarısız, ortam kapatıldı.' });
+  const r = await runCli(dir, f, { ...FAST, FAKE_REMOTE_ROLLBACK: rb }, '--rollback');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { current: null, dbRestored: false, firstDeploy: true, message: 'İlk deploy başarısız, ortam kapatıldı.' });
+  assert.ok(!remoteCmds(f).some((c) => c.includes('status ')), 'kapalı ortam için sağlık/status çağrılmamalı');
+});
+
 test('deploy --rollback --with-db: bayraksız uzak rollback, veritabanı dahil', { skip: win }, async () => {
   const { dir } = project();
   const f = fakes();
@@ -208,6 +218,19 @@ test('env set: secrets.env içeriği stdin ile gider, değer çıktıda geçmez'
   const call = f.calls().find((c) => c.cmd === `${RC} env-set deneme`);
   assert.ok(call, remoteCmds(f).join('\n'));
   assert.equal(f.stdinOf(call).toString('utf8'), 'API_KEY=gizli123\n');
+});
+
+test('env set: secrets.env gitignore\'da değilse göndermeden durur ve init --upgrade önerir', { skip: win }, async () => {
+  const { dir } = project();
+  fs.writeFileSync(path.join(dir, '.sdlc', 'secrets.env'), 'API_KEY=gizli123\n');
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules\n');
+  const f = fakes();
+  const r = await runSdlc(dir, f, {}, 'env', ['set']);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /sdlc init --upgrade/);
+  assert.match(r.stderr, /gitignore|ignore/);
+  assert.equal(f.calls().length, 0);
+  assert.ok(!r.stdout.includes('gizli123') && !r.stderr.includes('gizli123'));
 });
 
 test('env set: dosya yoksa ve uzak hata verirse exit 1; bilinmeyen alt eylem seçenekleri listeler', { skip: win }, async () => {

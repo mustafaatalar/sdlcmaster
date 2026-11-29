@@ -74,7 +74,7 @@ test('rollback (bayraksız): yedekten veritabanı geri yüklenir, yedek kimliği
   assert.match(fs.readFileSync(path.join(srv.envDir('deneme'), 'deploy.log'), 'utf8'), new RegExp(`\\t${id1}\\t.*geri alındı`));
 });
 
-test('rollback: previous yoksa ok:false "önceki sürüm yok"', opts, () => {
+test('rollback: previous yoksa ilk deploy ortamı kapatılır, sonra yeni deploy kabul edilir', opts, () => {
   const srv = makeServer();
   const none = runRemote(srv, ['rollback', 'deneme']);
   assert.equal(none.code, 1);
@@ -85,12 +85,48 @@ test('rollback: previous yoksa ok:false "önceki sürüm yok"', opts, () => {
   assert.equal(deploy(srv, 'deneme', id1, tar).code, 0);
   srv.clearLogs();
   const r = runRemote(srv, ['rollback', 'deneme', '--app-only']);
-  assert.equal(r.code, 1);
-  assert.equal(r.json.ok, false);
-  assert.match(r.json.message, /önceki sürüm yok/);
-  assert.equal(srv.dockerLogText(), '');
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.firstDeploy, true);
+  assert.equal(r.json.current, null);
+  assert.equal(r.json.dbRestored, false);
+  assert.equal(r.json.message, 'İlk deploy başarısız, ortam kapatıldı.');
+  assert.match(srv.dockerLogText(), new RegExp(`releases/${id1}/.* down --remove-orphans`));
+  assert.match(srv.sudoLogText(), /nginx -t/);
+  assert.match(srv.sudoLogText(), /systemctl reload nginx/);
+  assert.ok(!fs.existsSync(path.join(srv.nginxDir, 'deneme-dev.conf')), 'nginx dosyası kaldırılmadı');
+  assert.equal(srv.current('deneme'), null);
+  const st = srv.state('deneme');
+  assert.equal(st.current, null);
+  assert.equal(st.previous, null);
+  assert.equal(st.verified, true);
+  assert.match(fs.readFileSync(path.join(srv.envDir('deneme'), 'deploy.log'), 'utf8'), /ortam kapatıldı/);
+  const d = deploy(srv, 'deneme', releaseId(2, sha), tar);
+  assert.equal(d.code, 0, d.stdout + d.stderr);
+  assert.equal(srv.current('deneme'), releaseId(2, sha));
+});
+
+test('rollback: ilk deploy keep_new_running sonrası elle kapatılır', opts, () => {
+  const srv = makeServer();
+  const { tar, sha } = makeTar();
+  const id1 = releaseId(1, sha);
+  const first = deploy(srv, 'deneme', id1, tar, { env: { FAKE_HEALTH: '500', FAKE_DOWN_FAIL: '1' } });
+  assert.equal(first.code, 1);
+  assert.match(first.json.message, /çalışmaya devam ediyor/);
   assert.equal(srv.current('deneme'), id1);
   assert.equal(srv.state('deneme').verified, false);
+  srv.clearLogs();
+  const r = runRemote(srv, ['rollback', 'deneme']);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.firstDeploy, true);
+  assert.equal(r.json.current, null);
+  assert.match(r.json.message, /ortam kapatıldı/);
+  assert.match(srv.dockerLogText(), new RegExp(`releases/${id1}/.* down --remove-orphans`));
+  assert.ok(!fs.existsSync(path.join(srv.nginxDir, 'deneme-dev.conf')), 'nginx dosyası kaldırılmadı');
+  assert.equal(srv.state('deneme').verified, true);
+  const d = deploy(srv, 'deneme', releaseId(2, sha), tar);
+  assert.equal(d.code, 0, d.stdout + d.stderr);
 });
 
 test('rollback: db var ama yedek yoksa ok:false, hiçbir şey değişmez', opts, () => {

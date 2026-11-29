@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { initProject } from '../lib/init.mjs';
+import { initProject, upgradeProject } from '../lib/init.mjs';
 import {
   APPROVED_STATUSES,
   LIVE_STATUS,
@@ -130,7 +130,21 @@ function flagOpt(opts, key) {
   return opts[key] === true;
 }
 
+// Plan 1 projesini yeni şablonlara yükseltir: yalnız hazır projede ve bir CR/BRD branch'inde çalışır, commit atmaz.
+function cmdUpgrade(cwd) {
+  const probe = gitRun(cwd, ['rev-parse', '--show-toplevel']);
+  if (!probe.ok || probe.out === '') fail('Bu dizin bir git deposu değil.');
+  const root = path.resolve(probe.out);
+  if (!fs.existsSync(path.join(root, '.sdlc', 'config.json'))) fail(NOT_READY);
+  const branch = currentBranch(root);
+  if (!/^(cr|brd)\//.test(branch ?? '')) {
+    fail(`Yükseltme yalnız cr/ veya brd/ branch'inde yapılır (şu an: ${branch ?? '(yok)'}). Önce bir CR/BRD branch'ine geçin.`);
+  }
+  return upgradeProject(root);
+}
+
 function cmdInit({ opts }, cwd) {
+  if (flagOpt(opts, 'upgrade')) return cmdUpgrade(cwd);
   const name = strOpt(opts, 'name');
   if (!name) fail('--name zorunlu. Örnek: sdlc init --name "Proje Adı" --test-command "npm test"');
   const testCommand = strOpt(opts, 'test-command');
@@ -409,9 +423,19 @@ function cmdDockerCheck(_args, cwd) {
   return { file, service: deploy.service, db: hasDb(cfg), violations };
 }
 
-const OVERRIDE_REL = '.sdlc/preview.override.yml';
 const SECRETS_REL = '.sdlc/secrets.env';
 const NO_ACCEPTANCE_MSG = 'Bu projede kabul testi komutu tanımlı değil; deploy (ve önizleme) kabul testleri olmadan yapılamaz.';
+const SECRETS_NOT_IGNORED_MSG = "`.sdlc/secrets.env` gitignore'da değil; gizli değerler sürüm takibine girebilir. Önce bir CR içinde 'sdlc init --upgrade' çalıştırın.";
+
+// Gizli değer dosyası yalnız git tarafından yok sayılıyorsa kullanılabilir.
+function secretsIgnored(root) {
+  return gitRun(root, ['check-ignore', '-q', '--', SECRETS_REL]).ok;
+}
+
+// Önizleme override'ı proje ağacına değil işletim sisteminin geçici dizinine yazılır; ağacı asla kirletmez.
+function previewOverridePath(config) {
+  return path.join(os.tmpdir(), `sdlc-${projectSlug(config)}-preview.override.yml`);
+}
 
 async function cmdPreview({ opts }, cwd) {
   const root = requireProject(cwd);
@@ -433,14 +457,19 @@ async function cmdPreview({ opts }, cwd) {
   const { file, deploy, violations } = dockerContract(root);
   if (violations.length) fail(violations.join('\n'));
 
+  const secretsFile = path.join(root, ...SECRETS_REL.split('/'));
+  const hasSecrets = fs.existsSync(secretsFile);
+  if (hasSecrets && !secretsIgnored(root)) fail(SECRETS_NOT_IGNORED_MSG);
+
   const port = await freePort();
-  writeOverride(path.join(root, ...OVERRIDE_REL.split('/')), {
+  const override = previewOverridePath(config);
+  writeOverride(override, {
     service: deploy.service,
     hostPort: port,
     containerPort: deploy.port,
-    envFile: fs.existsSync(path.join(root, ...SECRETS_REL.split('/'))) ? SECRETS_REL : null,
+    envFile: hasSecrets ? SECRETS_REL : null,
   });
-  const base = ['-p', project, '-f', file, '-f', OVERRIDE_REL];
+  const base = ['-p', project, '-f', file, '-f', override];
   const build = composeRun(root, [...base, 'build']);
   if (!build.ok) fail(`Docker build başarısız:\n${tail40(build.output)}`);
   const up = composeRun(root, [...base, 'up', '-d']);
@@ -625,13 +654,24 @@ async function opVerify(root, config, deploy, project) {
   return { verified: true, live: done.live, ...(done.statusesUpdated ? {} : { statusesUpdated: false, note: done.note }) };
 }
 
+// İlk deploy'da geri dönülecek sürüm yoksa sunucu ortamı kapatır: { firstDeploy:true, current:null, message }.
+const isClosedFirstDeploy = (r) => r.firstDeploy === true || (r.current === null && r.previousHealthy === null);
+const closedResult = (r) => ({
+  current: null,
+  dbRestored: false,
+  firstDeploy: true,
+  message: r.message ?? 'İlk deploy başarısız, ortam kapatıldı.',
+});
+
 async function opRollback(config, deploy, project, withDb) {
   if (withDb) {
     const r = await callRemote(deploy, ['rollback', project]);
+    if (isClosedFirstDeploy(r)) return closedResult(r);
     if (r.previousHealthy === false) fail(`Geri alma tamamlandı (veritabanı dahil, sürüm ${r.current}), ancak önceki sürüm açılmadı; sunucu kontrol edilmeli.`);
     return { current: r.current, dbRestored: r.dbRestored === true, backup: r.backup ?? null, backupDate: r.backupDate ?? null };
   }
   const r = await callRemote(deploy, ['rollback', project, '--app-only']);
+  if (isClosedFirstDeploy(r)) return closedResult(r);
   const st = await callRemote(deploy, ['status', project]);
   const health = r.previousHealthy === false || !st.url ? { ok: false } : await waitHealthy(`${st.url}${config.healthPath}`, healthOptions());
   if (!health.ok) fail(ROLLBACK_DB_HINT);
@@ -652,6 +692,7 @@ async function cmdEnv({ positional }, cwd) {
   const [action] = positional;
   if (action !== 'set') subActionError('env', ['set']);
   const root = requireProject(cwd);
+  if (!secretsIgnored(root)) fail(SECRETS_NOT_IGNORED_MSG);
   const file = path.join(root, ...SECRETS_REL.split('/'));
   if (!fs.existsSync(file)) fail(`Gizli değerler dosyası yok: ${SECRETS_REL}`);
   const content = fs.readFileSync(file);

@@ -22,7 +22,9 @@ sunucuya yalnız `sdlc` komutlarıyla bağlanır; şifre istemez, mevcut hiçbir
 ## Adımlar
 
 1. Gerekli bilgileri sor: sunucunun adresi (IP ya da alan adı) ve sertifika bildirimleri için bir e-posta
-   adresi. E-posta Let's Encrypt sertifika hesabı için kullanılır; kullanıcıya bunu bir cümleyle açıkla.
+   adresi. E-posta Let's Encrypt sertifika hesabı için kullanılır. `server setup` çalıştırmadan önce
+   kullanıcıya bu e-posta ile bir Let's Encrypt hesabı açılacağını ve bunun Let's Encrypt kullanım koşullarını
+   kabul etmek anlamına geldiğini açıkça söyle; devam etmek için açık bir "evet" al.
 2. Kullanıcının kendi bilgisayarındaki SSH anahtarıyla sunucuya root olarak girebilmesini kullanıcı kendisi
    sağlar. Claude şifre istemez, şifreyi sohbette kabul etmez ve şifreyle bağlanmaya çalışmaz.
    - Kullanıcıya sade dille anlat: bilgisayarında anahtar yoksa bir kez `ssh-keygen -t ed25519` çalıştırır;
@@ -35,10 +37,13 @@ sunucuya yalnız `sdlc` komutlarıyla bağlanır; şifre istemez, mevcut hiçbir
    açık anahtar dosyasını ver. Komut uzun sürebilir; bitince sonucu bekle ve raporla.
    - Bağlantı kurulamazsa adresin ya da anahtar erişiminin yanlış olabileceğini söyle ve komutun verdiği
      mesajı olduğu gibi aktar.
-4. Kurulum başarılıysa sunucuyu projeye kaydet: `.sdlc/config.json` içinde `deploy.host` sunucunun adresi,
-   `deploy.user` ise `deploy` olacak. Bu değişikliği normal süreçteki gibi bir CR/branch içinde yap (ya da
-   `project-init` ile). Kullanıcıya alan adının DNS A kaydını bu sunucunun IP adresine yönlendirmesini
-   hatırlat; sonra `deploy` skill'iyle devam et.
+4. Kurulum başarılıysa sunucuyu projeye kaydet. Mevcut bir projede ilk deploy hazırlığı TEK bir CR'dir:
+   "Docker ile yayın". Bu CR `node "<eklenti>/bin/sdlc.mjs" init --upgrade` ile eksik `.gitignore`,
+   `CLAUDE.md` ve `deploy` bloğunu tamamlar; ayrıca `.sdlc/config.json` içinde `deploy.host` (sunucunun
+   adresi), `deploy.user` (`deploy`), `acceptanceCommand`, Docker dosyaları ve Playwright kurulumunu birlikte
+   getirir. Bu değişiklikleri o CR/branch içinde yap; `project-init` yalnız henüz hazırlanmamış projede
+   kullanılır. Kullanıcıya alan adının DNS A kaydını bu sunucunun IP adresine yönlendirmesini hatırlat;
+   sonra `deploy` skill'iyle devam et.
 5. Dönen `existing` raporunu sade dille aktar: kurulan bileşenler, sunucuda dinlenen portlar, nginx'teki
    sdlc dışı siteler ve çalışan container'lar. Kurulum hiçbir şeyi silmez.
    - Örnek: 9100 portunda dün elle kurulmuş eski bir uygulama görünüyorsa bunu söyle. Onu kaldırıp

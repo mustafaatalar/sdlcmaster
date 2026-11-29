@@ -132,6 +132,7 @@ export function project({ host = '10.0.0.5', acceptanceCommand = 'node -e ""', d
   if (host) cfg.deploy = { host, user: 'deploy', service: 'web', port: 8080 };
   fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n');
   fs.writeFileSync(path.join(dir, 'docker-compose.yml'), 'services: {}\n');
+  fs.writeFileSync(path.join(dir, '.gitignore'), '.sdlc/secrets.env\n.sdlc/*.override.yml\n');
   fs.mkdirSync(path.join(dir, 'docs', 'analysis', 'brd'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'docs', 'analysis', 'cr'), { recursive: true });
   fs.writeFileSync(path.join(dir, ...BRD_DOC.split('/')), '# BRD-001 — Eğitim\n\nDurum: Geliştirmede\n');

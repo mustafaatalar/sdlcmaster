@@ -91,6 +91,9 @@ test('ikinci deploy: aynı port, previous, db yedeği', opts, () => {
   const dump = path.join(envDir, 'backups', `${id2}.dump`);
   assert.ok(fs.existsSync(dump), 'yedek yok');
   assert.ok(fs.statSync(dump).size > 0);
+  assert.equal((fs.statSync(dump).mode & 0o777).toString(8), '600', 'yedek dünyaya açık');
+  assert.equal((fs.statSync(path.join(envDir, 'backups')).mode & 0o777).toString(8), '700', 'backups dizini dünyaya açık');
+  assert.equal((fs.statSync(envDir).mode & 0o777).toString(8), '700', 'ortam dizini dünyaya açık');
   assert.match(srv.dockerLogText(), /exec -T db sh -c pg_dump -U "\$POSTGRES_USER" -Fc "\$POSTGRES_DB"/);
   assert.ok(!fs.existsSync(path.join(envDir, 'backups', `${id1}.dump`)), 'ilk deploy yedek almamalı');
   assert.equal(fs.readFileSync(path.join(srv.root, 'ports.tsv'), 'utf8').trim().split('\n').length, 1);

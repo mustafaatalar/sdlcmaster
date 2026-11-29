@@ -290,18 +290,18 @@ for (const [mode, reason] of [['FAKE_SSH_DROP', /onaylanamadı: sunucu bağlant�
   });
 }
 
-test('CLI deploy: ilk deploy doğrulanamaz ve geri alınacak sürüm yoksa yeni sürümün çalıştığını söyler', { skip: win }, async () => {
+test('CLI deploy: ilk deploy doğrulanamazsa ortam kapatıldı raporu, yeni sürüm çalışıyor denmez', { skip: win }, async () => {
   const { dir } = project();
   const live = await liveServer('0'.repeat(40));
   const f = fakes();
-  const rb = JSON.stringify({ ok: false, current: '20261129-100000-abcdef1', dbRestored: false, backup: null, backupDate: null, previousHealthy: null, message: 'Geri dönülecek önceki sürüm yok.' });
+  const rb = JSON.stringify({ ok: true, current: null, dbRestored: false, backup: null, backupDate: null, previousHealthy: null, firstDeploy: true, message: 'İlk deploy başarısız, ortam kapatıldı.' });
   try {
     const r = await runCli(dir, f, { FAKE_URL: live.url, FAKE_REMOTE_ROLLBACK: rb });
     assert.equal(r.status, 1);
-    assert.match(r.stderr, /Geri alma başarısız: Geri dönülecek önceki sürüm yok\./);
-    assert.match(r.stderr, /Yeni sürüm \(20261129-100000-abcdef1\) çalışmaya devam ediyor ve doğrulanmadı\./);
-    assert.match(r.stderr, /'sdlc deploy --verify'/);
-    assert.match(r.stderr, /'sdlc deploy --rollback'/);
+    assert.match(r.stderr, /İlk deploy başarısız, ortam kapatıldı\./);
+    assert.doesNotMatch(r.stderr, /Yeni sürüm .* çalışmaya devam ediyor/);
+    assert.doesNotMatch(r.stderr, /Geri alma başarısız/);
+    assert.equal(status(dir, BRD_DOC), 'Geliştirmede');
   } finally {
     await live.close();
   }

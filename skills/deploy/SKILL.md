@@ -53,6 +53,10 @@ Docker dosyalarını yazarken bu kurallara uy; `docker-check` ihlal listesini d�
 
 ## Deploy
 
+- Mevcut (daha önce SDLC'ye alınmış) bir projede ilk deploy hazırlığı TEK bir CR'dir: "Docker ile yayın".
+  Bu CR `node "<eklenti>/bin/sdlc.mjs" init --upgrade` ile eksik `.gitignore`, `CLAUDE.md` ve `deploy`
+  bloğunu tamamlar; ayrıca `deploy.host`, `acceptanceCommand`, Docker dosyaları ve Playwright kurulumunu
+  birlikte getirir. `project-init` yalnız henüz hazırlanmamış projede kullanılır.
 - Deploy yalnız ana sürümden yapılır. İş henüz birleştirilmediyse önce `sdlc` skill'indeki birleştirme adımını
   uygula; onay yoksa ya da geliştirme bitmemişse deploy yapma ve nedenini söyle.
 - Projede `acceptanceCommand` tanımlı değilse komut açık bir hatayla durur. Kullanıcıya söyle ve kabul testi

@@ -202,7 +202,7 @@ take_lock() { # <dizin>
 
 # Proje kilidi (deploy, rollback, confirm, env-set ortak). Alınamazsa 1.
 try_env_lock() {
-  mkdir -p "$ENV_DIR"
+  (umask 077 && mkdir -p "$ENV_DIR")
   take_lock "$ENV_DIR/.lock" || return 1
   LOCK_HELD="$ENV_DIR/.lock"
 }
@@ -385,6 +385,15 @@ nginx_restore_snapshot() {
   nginx_reload || true
 }
 
+# İlk deploy kapatılırken bu projenin nginx dosyasını kaldırır ve yapılandırmayı yeniden yükler.
+nginx_remove() {
+  local had=0
+  if [ -f "$NGINX_CONF" ]; then had=1; fi
+  rm -f "$NGINX_CONF"
+  if [ "$had" = 1 ]; then nginx_reload || true; fi
+  return 0
+}
+
 # NGINX_DIR dışındaki nginx dosyalarında çakışma; ilk çakışan dosyanın yolunu yazar.
 nginx_conflict() { # <server_name alan adı|""> <dış-port|"">
   local re f
@@ -551,7 +560,7 @@ auto_rollback() { # <stage> <mesaj>
       nginx_restore_snapshot
       deploy_fail "$1" false true "$2 İlk deploy başarısız, ortam kapatıldı."
     fi
-    keep_new_running "$1" true "$2 İlk deploy başarısız ve container'lar durdurulamadı; yeni sürüm ($REL) çalışıyor ve doğrulanmadı. Doğrulayın ya da sunucuyu elle kontrol edin."
+    keep_new_running "$1" true "$2 İlk deploy başarısız ve container'lar durdurulamadı; yeni sürüm ($REL) çalışmaya devam ediyor ve doğrulanmadı. Doğrulayın ya da sunucuyu elle kontrol edin."
   fi
   say "Otomatik geri dönüş: $CUR"
   [ -s "$ENV_DIR/backups/$REL.dump" ] && dump="$ENV_DIR/backups/$REL.dump"
@@ -601,7 +610,7 @@ cmd_deploy() {
   [ -n "$domain" ] || https=0
   # Argüman hataları stdin'e dokunmadan çıkar; bundan sonraki erken çıkışlar akışı (süre sınırlı) tüketir.
   DRAIN_STDIN=1
-  mkdir -p "$ENV_DIR"
+  (umask 077 && mkdir -p "$ENV_DIR")
   start_output_log "$ENV_DIR/deploy-$REL.out"
 
   # Kilit ve doğrulanmamış sürüm kontrolü
@@ -615,7 +624,8 @@ cmd_deploy() {
 
   # 1. Sürüm klasörü
   say "Sürüm açılıyor: $REL"
-  mkdir -p "$ENV_DIR/releases" "$ENV_DIR/backups"
+  mkdir -p "$ENV_DIR/releases"
+  (umask 077 && mkdir -p "$ENV_DIR/backups")
   rel_dir="$ENV_DIR/releases/$REL"
   if [ -e "$rel_dir" ]; then
     LOG_ENABLED=0
@@ -663,7 +673,7 @@ cmd_deploy() {
   if [ -n "$CUR" ] && has_db "$CUR"; then
     say "Veritabanı yedeği alınıyor"
     dump="$ENV_DIR/backups/$REL.dump"
-    if ! compose_rel "$CUR" exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$dump" || [ ! -s "$dump" ]; then
+    if ! (umask 077 && compose_rel "$CUR" exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "$dump") || [ ! -s "$dump" ]; then
       rm -f "$dump"
       deploy_fail backup false false "Veritabanı yedeği alınamadı; deploy yapılmadı, çalışan sürüm değişmedi."
     fi
@@ -736,13 +746,30 @@ cmd_deploy() {
 # Dosyanın değişiklik zamanı, ISO 8601 (UTC). GNU ve BSD date ikisi de -r <dosya> kabul eder.
 file_date() { date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
 
-# rollback_out <ok> <current|""> <dbRestored> <backup|""> <backupDate|""> <previousHealthy> <mesaj>; çıkar.
+# rollback_out <ok> <current|""> <dbRestored> <backup|""> <backupDate|""> <previousHealthy> <mesaj> [firstDeploy]; çıkar.
+# firstDeploy yalnız ilk deploy'un kapatıldığı durumda true olarak JSON'a eklenir.
 rollback_out() {
-  printf '{"ok":%s,"current":%s,"dbRestored":%s,"backup":%s,"backupDate":%s,"previousHealthy":%s,"message":%s}\n' \
+  local extra=""
+  [ "${8:-}" = true ] && extra=',"firstDeploy":true'
+  printf '{"ok":%s,"current":%s,"dbRestored":%s,"backup":%s,"backupDate":%s,"previousHealthy":%s,"message":%s%s}\n' \
     "$1" "$(json_str_or_null "$2")" "$3" "$(json_str_or_null "$4")" "$(json_str_or_null "$5")" "$6" \
-    "$(json_str "$7")" 2> /dev/null || true
+    "$(json_str "$7")" "$extra" 2> /dev/null || true
   [ "$1" = true ] || exit 1
   exit 0
+}
+
+# İlk deploy'da previous yok: çalışan sürümü durdur, nginx dosyasını kaldır, durumu deploy'u engellemeyen
+# kapalı hale getir (current yok, verified true). Başarısızsa 1 döner ve durum korunur.
+close_first_deploy() { # <current> <url|""> <sağlık-yolu>
+  local cur="$1" url="$2" health="$3"
+  say "İlk deploy başarısız; ortam kapatılıyor"
+  compose_rel "$cur" down --remove-orphans 2>&1 || return 1
+  nginx_remove
+  set_link current ""
+  set_link previous ""
+  write_state "" "" true "${P_INT:-0}" "${P_EXT:-0}" "" "$health"
+  log_line "$cur" "-" "ilk deploy başarısız: ortam kapatıldı"
+  return 0
 }
 
 # rollback <proje> [--app-only]: çalışan sürümden (current) previous'a döner; otomatik geri dönüşle aynı
@@ -766,8 +793,22 @@ cmd_rollback() {
   start_output_log "$ENV_DIR/rollback.out"
   cur=$(link_release current)
   prev=$(link_release previous)
-  if [ -z "$cur" ] || [ -z "$prev" ] || [ ! -d "$ENV_DIR/releases/$prev" ]; then
-    rollback_out false "$cur" false "" "" null "Geri dönülecek önceki sürüm yok."
+  health=$(state_str health)
+  [ -n "$health" ] || health="/"
+  P_INT=$(state_num internal)
+  P_EXT=$(state_num external)
+  if [ -z "$cur" ]; then
+    rollback_out false "" false "" "" null "Geri dönülecek önceki sürüm yok."
+  fi
+  # İlk deploy: previous yok ama çalışan (doğrulanmamış) bir sürüm var. Ortam kapatılır; böylece proje
+  # kilitli kalmaz ve yeni deploy kabul edilir (spec 6.6 / ilk deploy başarısız).
+  if [ -z "$prev" ] || [ ! -d "$ENV_DIR/releases/$prev" ]; then
+    if close_first_deploy "$cur" "$(state_str url)" "$health"; then
+      rollback_out true "" false "" "" null "İlk deploy başarısız, ortam kapatıldı." true
+    fi
+    log_line "$cur" "-" "ilk deploy kapatılamadı"
+    rollback_out false "$cur" false "" "" null \
+      "İlk deploy başarısız, ancak $cur container'ları durdurulamadı; çalışmaya devam ediyor ve doğrulanmadı. Tekrar deneyin ya da sunucuyu elle kontrol edin."
   fi
   if [ "$app_only" = 0 ]; then
     if [ -s "$ENV_DIR/backups/$cur.dump" ]; then
@@ -779,10 +820,6 @@ cmd_rollback() {
     fi
     # Önceki sürümde db yoksa geri yüklenecek veritabanı da yoktur: yalnız uygulama döner (dbRestored:false).
   fi
-  health=$(state_str health)
-  [ -n "$health" ] || health="/"
-  P_INT=$(state_num internal)
-  P_EXT=$(state_num external)
   [ -n "$P_INT" ] || rollback_out false "$cur" false "" "" null "Ortamın port bilgisi (state.json) eksik; geri alınamadı."
   say "Elle geri alma: $cur → $prev"
   restore_release "$cur" "$prev" "$dump" "$P_INT" "$health" || rc=$?
@@ -876,7 +913,7 @@ cmd_env_set() {
   local in out line key n=0 keys="" first=1 k
   [ "$#" -eq 1 ] || die "Kullanım: sdlc-remote env-set <proje>"
   set_project "$1"
-  mkdir -p "$ENV_DIR"
+  (umask 077 && mkdir -p "$ENV_DIR")
   lock_or_die
   in="$ENV_DIR/.env-set.$$"
   out="$ENV_DIR/.env.tmp.$$"

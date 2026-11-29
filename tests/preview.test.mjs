@@ -111,10 +111,12 @@ const run = (cwd, d, ...args) =>
 const ACCEPT_OK = `node -e "process.exit(process.env.BASE_URL.startsWith('http://localhost:')?0:1)"`;
 const doc = (dir) => fs.readFileSync(path.join(dir, 'docs', 'analysis', 'cr', fs.readdirSync(path.join(dir, 'docs', 'analysis', 'cr')).find((f) => /^CR-\d{3}-x/.test(f))), 'utf8');
 
-test('CLI preview: başarılı akış, Önizlemede, build sonra up -d', { skip: win }, () => {
+test('CLI preview: başarılı akış, Önizlemede, build sonra up -d; override proje ağacında değil', { skip: win }, () => {
   const dir = project({ acceptanceCommand: ACCEPT_OK });
   const d = fakeDocker();
+  const override = path.join(os.tmpdir(), 'sdlc-deneme-preview.override.yml');
   try {
+    fs.rmSync(override, { force: true });
     const r = run(dir, d, 'preview');
     assert.equal(r.status, 0, r.stderr);
     const out = JSON.parse(r.stdout);
@@ -124,14 +126,17 @@ test('CLI preview: başarılı akış, Önizlemede, build sonra up -d', { skip: 
     assert.match(out.url, /^http:\/\/localhost:\d+$/);
     assert.match(doc(dir), /^Durum: Önizlemede$/m);
     const log = d.log();
-    assert.match(log, /-p deneme-preview -f docker-compose\.yml -f \.sdlc\/preview\.override\.yml build/);
+    assert.ok(log.includes(`-p deneme-preview -f docker-compose.yml -f ${override} build`), log);
     assert.ok(log.indexOf(' build') < log.indexOf(' up -d'), log);
     assert.doesNotMatch(log, /\bdown\b/);
+    assert.ok(fs.existsSync(override), 'geçici override yazılmadı');
+    assert.ok(!fs.existsSync(path.join(dir, '.sdlc', 'preview.override.yml')), 'override proje ağacına yazıldı');
     assert.match(git(dir, 'log', '-1', '--format=%s').trim(), /^docs\(CR-001\): önizlemede$/);
     assert.equal(git(dir, 'status', '--porcelain').trim(), '');
     assert.equal(git(dir, 'rev-parse', 'HEAD').trim(), git(dir, 'rev-parse', '@{u}').trim());
   } finally {
     stopServer(d);
+    fs.rmSync(override, { force: true });
   }
 });
 
@@ -142,6 +147,34 @@ test('CLI preview: acceptanceCommand yoksa hata', { skip: win }, () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /kabul testi komutu tanımlı değil/);
   assert.doesNotMatch(d.log(), /\bup\b/);
+});
+
+test('CLI preview: secrets.env gitignore\'da değilse bağlamadan durur', { skip: win }, () => {
+  const dir = project({ acceptanceCommand: ACCEPT_OK });
+  fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules\n');
+  fs.writeFileSync(path.join(dir, '.sdlc', 'secrets.env'), 'A=gizli\n');
+  const d = fakeDocker();
+  const r = run(dir, d, 'preview');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /sdlc init --upgrade/);
+  assert.match(r.stderr, /gitignore|ignore/);
+  assert.doesNotMatch(d.log(), /\b(build|up)\b/);
+});
+
+test('CLI preview: gitignore\'lu secrets.env geçici override\'a env_file ile bağlanır', { skip: win }, () => {
+  const dir = project({ acceptanceCommand: ACCEPT_OK });
+  fs.writeFileSync(path.join(dir, '.sdlc', 'secrets.env'), 'A=gizli\n');
+  const d = fakeDocker();
+  const override = path.join(os.tmpdir(), 'sdlc-deneme-preview.override.yml');
+  try {
+    fs.rmSync(override, { force: true });
+    const r = run(dir, d, 'preview');
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(fs.readFileSync(override, 'utf8'), /env_file:\s*\n\s*- \.sdlc\/secrets\.env/);
+  } finally {
+    stopServer(d);
+    fs.rmSync(override, { force: true });
+  }
 });
 
 test('CLI preview: taslak CR reddedilir', { skip: win }, () => {

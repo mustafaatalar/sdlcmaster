@@ -77,6 +77,7 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
    `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır. "Tamam", "olur" gibi belirsiz cevaplarda "Ana sürüme
    birleştireyim mi?" diye açıkça sor; onayı kendin çıkarma. Komut ana sürümü günceller, birleştirir, testleri
    yeniden çalıştırır (başarısızsa birleştirmeyi geri alır) ve remote varsa gönderir. Sonucu sade dille söyle.
+   Birleştirme başarılıysa yerel önizleme açıksa durdur: `node "<eklenti>/bin/sdlc.mjs" preview --stop`.
    - "deploy et" dendiyse önce işin ana sürüme girip girmediğine bak: iş henüz birleştirilmediyse yukarıdaki
      `merge` adımını çalıştır; iş zaten birleştirme sonrası ana sürümdeyse doğrudan `deploy` skill'ine geç ve
      dağıtımı oradaki adımlarla yap. Onay yoksa ya da geliştirme bitmemişse deploy yapma, nedenini söyle.
