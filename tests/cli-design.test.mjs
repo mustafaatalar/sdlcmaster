@@ -295,6 +295,37 @@ test('design-open: .html olmayan dosya hata verir', () => {
   assert.match(r.stderr, /html/);
 });
 
+test('design-open: ornekler-x önek komşusu dışarı sayılır, büyük harf .HTML kabul edilir', () => {
+  const dir = project();
+  write(dir, 'docs/design/ornekler/a.html', '<h1>a</h1>\n');
+  write(dir, 'docs/design/ornekler-x/a.html', '<h1>x</h1>\n');
+
+  let r = sdlc(dir, 'design-open', 'docs/design/ornekler-x/a.html');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Örnek sayfa docs\/design\/ornekler\/ altında olmalı\./);
+
+  write(dir, 'docs/design/ornekler/BUYUK.HTML', '<h1>b</h1>\n');
+  r = sdlcEnv(dir, { SDLC_OPEN: 'false' }, 'design-open', 'docs/design/ornekler/BUYUK.HTML');
+  assert.equal(r.status, 0, r.stderr);
+  const result = JSON.parse(r.stdout);
+  assert.equal(result.opened, false);
+  assert.equal(path.basename(result.path), 'BUYUK.HTML');
+});
+
+test('design-open: dizin adı .html ve .txt hedefli sembolik link reddedilir', () => {
+  const dir = project();
+  fs.mkdirSync(path.join(dir, 'docs/design/ornekler/dizin.html'), { recursive: true });
+  let r = sdlcEnv(dir, { SDLC_OPEN: 'false' }, 'design-open', 'docs/design/ornekler/dizin.html');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Örnek sayfa bir dosya olmalı: /);
+
+  write(dir, 'docs/design/ornekler/hedef.txt', 'deneme\n');
+  fs.symlinkSync(path.join(dir, 'docs/design/ornekler/hedef.txt'), path.join(dir, 'docs/design/ornekler/link.html'));
+  r = sdlcEnv(dir, { SDLC_OPEN: 'false' }, 'design-open', 'docs/design/ornekler/link.html');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Örnek sayfa \.html uzantılı olmalı\./);
+});
+
 test('status: design alanı içerir', () => {
   const dir = project();
   assert.deepEqual(json(sdlc(dir, 'status')).design, { exists: false, source: null, status: null, from: null });

@@ -515,8 +515,8 @@ function cmdDesignRule({ opts }, cwd) {
 
 const SAMPLE_OUTSIDE_MSG = 'Örnek sayfa docs/design/ornekler/ altında olmalı.';
 
-// Örnek sayfayı tarayıcıda açar. Gerçek yol (sembolik linkler çözülmüş) ornekler/ altında ve .html
-// olmalı; açıcı başarısız olsa bile çıkış 0'dır (opened: false).
+// Örnek sayfayı tarayıcıda açar. Gerçek yol (sembolik linkler çözülmüş) ornekler/ altında, bir dosya
+// ve .html olmalı; açıcı başarısız olsa bile çıkış 0'dır (opened: false).
 function cmdDesignOpen({ positional }, cwd) {
   const root = requireProject(cwd);
   const given = positional[0];
@@ -537,7 +537,8 @@ function cmdDesignOpen({ positional }, cwd) {
   const rel = samples === null ? null : path.relative(samples, real);
   const inside = rel !== null && rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
   if (!inside) fail(SAMPLE_OUTSIDE_MSG);
-  if (path.extname(file).toLowerCase() !== '.html') fail('Örnek sayfa .html uzantılı olmalı.');
+  if (!fs.statSync(real).isFile()) fail(`Örnek sayfa bir dosya olmalı: ${file}`);
+  if (path.extname(real).toLowerCase() !== '.html') fail('Örnek sayfa .html uzantılı olmalı.');
   return { path: file, opened: openFile(file) };
 }
 
