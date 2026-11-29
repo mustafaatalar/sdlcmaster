@@ -837,13 +837,15 @@ cmd_status() {
 }
 
 # Elle --with-db geri almanın kullanacağı yedek: çalışan sürüme geçilirken alınan backups/<current>.dump.
+# Geri dönülecek önceki sürüm (previous bağı) yoksa yedek bildirilmez.
 cmd_backup_info() {
-  local cur dump
+  local cur dump prev
   [ "$#" -eq 1 ] || die "Kullanım: sdlc-remote backup-info <proje>"
   set_project "$1"
   cur=$(link_release current)
+  prev=$(link_release previous)
   dump="$ENV_DIR/backups/$cur.dump"
-  if [ -n "$cur" ] && [ -s "$dump" ]; then
+  if [ -n "$cur" ] && [ -n "$prev" ] && [ -s "$dump" ]; then
     printf '{"ok":true,"backup":%s,"date":%s}\n' "$(json_str "$cur")" "$(json_str "$(file_date "$dump")")"
   else
     printf '{"ok":true,"backup":null,"date":null}\n'
@@ -883,10 +885,15 @@ cmd_env_set() {
     esac
   done
   [ -f "$ENV_DIR/.env" ] || (umask 077 && : > "$ENV_DIR/.env")
+  if [ -z "$keys" ]; then
+    rm -f "$in" "$out"
+    printf '{"ok":true,"keys":[]}\n'
+    return 0
+  fi
   # Girdide son değer geçerli; .env'deki ilk satır yerinde güncellenir, kopyaları atılır, yeniler sona eklenir.
   awk '
     function k(s) { return substr(s, 1, index(s, "=") - 1) }
-    NR == FNR { key = k($0); if (!(key in val)) order[++cnt] = key; val[key] = $0; next }
+    FILENAME == ARGV[1] { key = k($0); if (!(key in val)) order[++cnt] = key; val[key] = $0; next }
     {
       key = (index($0, "=") > 0) ? k($0) : ""
       if (key != "" && (key in val)) {

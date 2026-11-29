@@ -277,6 +277,10 @@ test('backup-info: yedek yoksa null, varsa çalışan sürümün yedeği ve tari
   assert.equal(Date.parse(r.json.date) / 1000, Math.floor(fs.statSync(dump).mtimeMs / 1000));
   const { srv: s3 } = twoDeploys();
   assert.deepEqual(runRemote(s3, ['backup-info', 'deneme']).json, { ok: true, backup: null, date: null });
+  // Yedek dosyası var ama geri dönülecek önceki sürüm yok: yedek bildirilmez.
+  fs.unlinkSync(path.join(s2.envDir('deneme'), 'previous'));
+  assert.ok(fs.existsSync(dump));
+  assert.deepEqual(runRemote(s2, ['backup-info', 'deneme']).json, { ok: true, backup: null, date: null });
 });
 
 // ---------------------------------------------------------------- env-set
@@ -303,6 +307,21 @@ test('env-set: anahtarlar eklenir/güncellenir, izin 600, değerler çıktıda y
   const id = releaseId(1, sha);
   assert.equal(deploy(srv, 'deneme', id, tar).code, 0);
   assert.equal(fs.readFileSync(path.join(srv.envDir('deneme'), 'releases', id, '.env'), 'utf8'), text);
+});
+
+test('env-set: yalnız yorum/boş satır girdisi .env dosyasını bayt bayt değiştirmez', opts, () => {
+  const srv = makeServer();
+  const envFile = path.join(srv.envDir('deneme'), '.env');
+  fs.mkdirSync(srv.envDir('deneme'), { recursive: true });
+  const content = '# yorum1\nA=1\n\n# yorum2\nB=2\nA=3\n';
+  fs.writeFileSync(envFile, content, { mode: 0o600 });
+  const r = runRemote(srv, ['env-set', 'deneme'], { input: '#sadece yorum\n\n' });
+  assert.equal(r.code, 0, r.stdout);
+  assert.deepEqual(r.json, { ok: true, keys: [] });
+  assert.equal(fs.readFileSync(envFile, 'utf8'), content);
+  // Yorum ve boş satırlar bir güncellemede de korunur.
+  assert.equal(runRemote(srv, ['env-set', 'deneme'], { input: 'B=9\n' }).code, 0);
+  assert.equal(fs.readFileSync(envFile, 'utf8'), '# yorum1\nA=1\n\n# yorum2\nB=9\nA=3\n');
 });
 
 test('env-set: geçersiz anahtar ok:false, dosya değişmez, değer yazılmaz', opts, () => {
