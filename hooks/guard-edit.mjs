@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isDocsPath } from '../lib/git.mjs';
 import { approvalError, crState } from '../lib/cr.mjs';
+import { designGateError } from '../lib/design.mjs';
 import { nearestExistingDir, toplevelOf, sdlcRootOf } from '../lib/project.mjs';
 
 // Senkron yazım: process.exit() öncesi stderr borusu boşaltılmış olur.
@@ -102,6 +103,9 @@ if (rel === '' || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel))
 if (rel === '.git' || rel.startsWith('.git/')) process.exit(0);
 if (isDocsPath(rel)) process.exit(0);
 
-const err = approvalError(crState(toplevel));
+const state = crState(toplevel);
+const err = approvalError(state);
 if (err !== null) block(err);
+const designErr = designGateError(toplevel, rel, state);
+if (designErr !== null) block(designErr);
 process.exit(0);

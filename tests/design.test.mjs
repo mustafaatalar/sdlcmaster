@@ -9,6 +9,8 @@ import {
   SAMPLES_REL,
   DESIGN_TEMPLATE_SENTENCE,
   DESIGN_APPROVAL_VALUES,
+  DESIGN_NOT_APPROVED_MSG,
+  SCREEN_NOT_APPROVED_MSG,
   parseDesign,
   readDesign,
   setDesignStatus,
@@ -16,6 +18,8 @@ import {
   readDesignApproval,
   setDesignApproval,
   frontendCode,
+  readFrontendPathsLenient,
+  isFrontendPath,
 } from '../lib/design.mjs';
 
 const APPROVED = '# Tasarım\n\nKaynak: Yeni tasarım\nDurum: Onaylandı\n';
@@ -165,4 +169,41 @@ test('frontendCode yalnız izlenmeyen dosya varsa false', () => {
 
 test('frontendCode boş liste → false', () => {
   assert.equal(frontendCode(makeTempRepo(), []), false);
+});
+
+test('kapı mesajları Global Constraints ile birebir aynı', () => {
+  assert.equal(
+    DESIGN_NOT_APPROVED_MSG,
+    'Bu projede ön yüz tasarımı henüz onaylanmadı. Ön yüz dosyalarına dokunmadan önce tasarım yapılmalı ve kullanıcı onaylamalı (sdlc:ui-design).',
+  );
+  assert.equal(SCREEN_NOT_APPROVED_MSG, "Bu CR'daki yeni ekranın örnek sayfası henüz onaylanmadı (sdlc:ui-design).");
+});
+
+test('isFrontendPath önek eşleşmesi', () => {
+  assert.equal(isFrontendPath('src/webapp/x.ts', ['src/web/']), false);
+  assert.equal(isFrontendPath('src/web/x.ts', ['src/web/']), true);
+});
+
+test('isFrontendPath win32 büyük/küçük harf duyarsız, linux duyarlı', () => {
+  assert.equal(isFrontendPath('Src/Web/x.ts', ['src/web/'], 'win32'), true);
+  assert.equal(isFrontendPath('Src/Web/x.ts', ['src/web/'], 'linux'), false);
+});
+
+test('isFrontendPath ters eğik çizgiyi normalize eder', () => {
+  assert.equal(isFrontendPath('src/web/x.ts', ['src\\web\\'], 'win32'), true);
+});
+
+test('readFrontendPathsLenient okur; okunamayan, geçersiz JSON ve geçersiz değerde [] döner', () => {
+  const root = makeTempRepo();
+  const configPath = path.join(root, '.sdlc', 'config.json');
+  const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  fs.writeFileSync(configPath, JSON.stringify({ ...raw, frontendPaths: ['web/', 'app/'] }));
+  assert.deepEqual(readFrontendPathsLenient(root), ['web/', 'app/']);
+  fs.writeFileSync(configPath, '{');
+  assert.deepEqual(readFrontendPathsLenient(root), []);
+  fs.writeFileSync(configPath, JSON.stringify({ ...raw, frontendPaths: 'x' }));
+  assert.deepEqual(readFrontendPathsLenient(root), []);
+  fs.writeFileSync(configPath, JSON.stringify({ ...raw, frontendPaths: ['/mutlak/'] }));
+  assert.deepEqual(readFrontendPathsLenient(root), []);
+  assert.deepEqual(readFrontendPathsLenient(makeTempRepo({ sdlc: false })), []);
 });

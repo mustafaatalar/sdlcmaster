@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeTempRepo, runHook, git } from './helpers.mjs';
+import { DESIGN_TEMPLATE_SENTENCE, DESIGN_NOT_APPROVED_MSG, SCREEN_NOT_APPROVED_MSG } from '../lib/design.mjs';
+import { NO_CR_MSG, notApprovedMsg } from '../lib/cr.mjs';
 
 const HOOK = path.resolve('hooks/guard-edit.mjs');
 
@@ -149,4 +151,114 @@ test('Edit/MultiEdit gate; bilinmeyen araç, yol yok, geçersiz stdin -> 0', () 
   assert.equal(edit(root, path.join(root, 'a.ts'), 'Read').code, 0);
   assert.equal(runHook(HOOK, { cwd: root, tool_name: 'Write', tool_input: {} }).code, 0);
   assert.equal(runHook(HOOK, '').code, 0);
+});
+
+const APPROVED_DESIGN = '# Tasarım\n\nKaynak: Yeni tasarım\nDurum: Onaylandı\n';
+const DRAFT_DESIGN = '# Tasarım\n\nKaynak: Yeni tasarım\nDurum: Taslak\n';
+const TEMPLATE_DESIGN = `# Tasarım\n\n${DESIGN_TEMPLATE_SENTENCE}\n`;
+
+function writeDesignFile(root, text) {
+  const p = path.join(root, 'docs', 'design', 'tasarim.md');
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, text);
+}
+
+function setFrontendPaths(root, value) {
+  const file = path.join(root, '.sdlc', 'config.json');
+  const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  cfg.frontendPaths = value;
+  fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n');
+}
+
+// Onaylı CR'li repo; main'de onaylı tasarım, çalışma ağacında tasarım ve CR tasarım satırı isteğe bağlı.
+function designCrRepo({ crStatus = 'Geliştirmede', design = null, designApproval = null, frontendPaths = ['web/'], mainDesign = null } = {}) {
+  const root = makeTempRepo();
+  setFrontendPaths(root, frontendPaths);
+  if (mainDesign !== null) {
+    writeDesignFile(root, mainDesign);
+    git(root, 'add', '-A');
+    git(root, 'commit', '-m', 'onaylı tasarım');
+  }
+  git(root, 'checkout', '-b', 'cr/001-x');
+  const dir = path.join(root, 'docs', 'analysis', 'cr');
+  fs.mkdirSync(dir, { recursive: true });
+  const approvalLine = designApproval === null ? '' : `Tasarım onayı: ${designApproval}\n`;
+  fs.writeFileSync(path.join(dir, 'CR-001-x.md'), `# CR-001\n\nDurum: ${crStatus}\n${approvalLine}`);
+  if (design !== null) writeDesignFile(root, design);
+  return root;
+}
+
+test('tasarım yokken ön yüz dosyası -> 2 ve mesaj a birebir', () => {
+  const root = designCrRepo();
+  const r = edit(root, path.join(root, 'web', 'a.html'));
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr, `${DESIGN_NOT_APPROVED_MSG}\n`);
+});
+
+test('tasarım Taslak -> 2 (mesaj a)', () => {
+  const root = designCrRepo({ design: DRAFT_DESIGN });
+  const r = edit(root, path.join(root, 'web', 'a.html'));
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr, `${DESIGN_NOT_APPROVED_MSG}\n`);
+});
+
+test('tasarım Onaylandı -> 0', () => {
+  const root = designCrRepo({ design: APPROVED_DESIGN });
+  assert.equal(edit(root, path.join(root, 'web', 'a.html')).code, 0);
+});
+
+test('çalışma ağacında şablon, main üzerinde onaylı tasarım -> 0', () => {
+  const root = designCrRepo({ mainDesign: APPROVED_DESIGN, design: TEMPLATE_DESIGN });
+  assert.equal(edit(root, path.join(root, 'web', 'a.html')).code, 0);
+});
+
+test('onaylı tasarım, CR satırı Tasarım onayı: Bekliyor -> 2 (mesaj b)', () => {
+  const root = designCrRepo({ design: APPROVED_DESIGN, designApproval: 'Bekliyor' });
+  const r = edit(root, path.join(root, 'web', 'a.html'));
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr, `${SCREEN_NOT_APPROVED_MSG}\n`);
+});
+
+test('onaylı tasarım, CR satırı Tasarım onayı: Onaylandı -> 0', () => {
+  const root = designCrRepo({ design: APPROVED_DESIGN, designApproval: 'Onaylandı' });
+  assert.equal(edit(root, path.join(root, 'web', 'a.html')).code, 0);
+});
+
+test('önek dışı kod ve docs dosyası tasarım kapısına takılmaz', () => {
+  const root = designCrRepo();
+  assert.equal(edit(root, path.join(root, 'src', 'api.ts')).code, 0);
+  assert.equal(edit(root, path.join(root, 'docs', 'design', 'ornekler', 'x.html')).code, 0);
+});
+
+test('frontendPaths boşken kapı çalışmaz', () => {
+  const root = designCrRepo({ frontendPaths: [] });
+  assert.equal(edit(root, path.join(root, 'web', 'a.html')).code, 0);
+});
+
+test('bozuk config: onaylı CR serbest, main analiz kapısına takılır', () => {
+  const root = designCrRepo();
+  fs.writeFileSync(path.join(root, '.sdlc', 'config.json'), '{');
+  assert.equal(edit(root, path.join(root, 'web', 'a.html')).code, 0);
+  git(root, 'checkout', 'main');
+  const r = edit(root, path.join(root, 'web', 'a.html'));
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr, `${NO_CR_MSG}\n`);
+});
+
+test('Taslak CR -> analiz mesajı, tasarım mesajı değil', () => {
+  const root = designCrRepo({ crStatus: 'Taslak' });
+  const r = edit(root, path.join(root, 'web', 'a.html'));
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr, `${notApprovedMsg('001', 'CR')}\n`);
+  assert.equal(r.stderr.includes(DESIGN_NOT_APPROVED_MSG), false);
+});
+
+test('ön yüz dışı addan sembolik link öneki atlatamaz (win32 dışında)', (t) => {
+  if (process.platform === 'win32') return t.skip('sembolik link');
+  const root = designCrRepo();
+  fs.mkdirSync(path.join(root, 'web'), { recursive: true });
+  fs.symlinkSync('web', path.join(root, 'link'));
+  const r = edit(root, path.join(root, 'link', 'a.html'));
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr, `${DESIGN_NOT_APPROVED_MSG}\n`);
 });
