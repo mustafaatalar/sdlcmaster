@@ -45,8 +45,11 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
    - `frontendPaths` boş ama projede ön yüz dosyaları görünüyorsa (eski sürümden yükseltilmiş proje), kullanıcıya
      ekranların kodunu bulduğunu ve bundan sonra ekran değişikliklerinin onaylı tasarıma bakacağını sade dille
      söyle. Bu durumda ekran değişikliği isteği doğrudan `ui-design` Kip 2'ye gider; ayar
-     (`node "<eklenti>/bin/sdlc.mjs" design-paths --set "<klasör>/"`) o "Tasarım: mevcut ön yüz" CR'ı
-     onaylandıktan sonra yazılır (ayar `docs/` dışındadır, onaysız işte kaydedilemez).
+     (`node "<eklenti>/bin/sdlc.mjs" design-paths --set "<klasör>/"`) ve eski projenin yükseltmesi
+     (`node "<eklenti>/bin/sdlc.mjs" init --upgrade`) o "Tasarım: mevcut ön yüz" CR'ı onaylandıktan sonra
+     yazılır (ikisi de `docs/` dışını değiştirir, onaysız işte kaydedilemez). Klasörleri dosyalara bakarak bul
+     (`*.html`, `*.css`, `*.tsx`, `*.vue`, `*.svelte`, şablon klasörleri vb.); bir klasörde arka uç dosyaları
+     da varsa daha dar önekler seç (ör. `app/` yerine `app/components/`; `app/api/` girmez).
    - Aksi halde → `cr-analysis`. İstek ekranlara (ön yüze) dokunuyorsa önce
      `node "<eklenti>/bin/sdlc.mjs" design-status` çalıştır: `frontendCode` `true` ve `design.exists` `false`
      ise önce `ui-design` Kip 2 (ayrı tasarım CR'ı, hemen ana sürüme alınır), sonra `cr-analysis`.

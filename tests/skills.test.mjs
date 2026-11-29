@@ -325,3 +325,20 @@ test('ui-design: yükseltilmiş projede design-paths Kip 2\'de onaydan sonra yaz
   assert.ok(!secim.includes('sdlc.mjs" design-paths'), 'kip seçiminde ayar yazılmamalı');
   assert.ok(kip2.includes('INDEX.md'), 'Kip 2 dönüşü INDEX çakışmasını anmalı');
 });
+
+test('eski projeler: ui-design design-init ve onaydan sonra init --upgrade; cr-analysis ilk ekranlar; project-init tasarım kuralları', () => {
+  const md = skill('ui-design');
+  assert.ok(md.includes('sdlc.mjs" design-init'), 'ui-design design-init çalıştırmalı');
+  const kip2 = md.slice(md.indexOf('## Kip 2'), md.indexOf('## Kip 3'));
+  const ia = kip2.indexOf('sdlc.mjs" approve');
+  const iu = kip2.indexOf('init --upgrade');
+  assert.ok(kip2.indexOf('design-init') < ia, 'Kip 2: design-init onaydan önce');
+  assert.ok(ia !== -1 && iu > ia && iu < kip2.indexOf('sdlc.mjs" merge'), 'Kip 2: init --upgrade approve sonrası, merge öncesi');
+  assert.ok(kip2.includes('madde işaretsiz'), 'Kip 2 durum satırlarının düz kalacağını söylemeli');
+  assert.ok(skill('sdlc').includes('init --upgrade'));
+  const cr = skill('cr-analysis');
+  assert.match(cr, /`design\.exists` `false` ve `frontendCode` `false`[\s\S]{0,200}design-required/, 'cr-analysis ilk ekranlarda design-required');
+  const init = skill('project-init');
+  assert.ok(init.includes('## Tasarım kuralları') && init.includes('@docs/design/kurallar.md'));
+  assert.ok(init.includes('*.vue') && init.includes('daha dar önek'));
+});

@@ -49,7 +49,9 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
      vb.) veya kullanıcının görünümle ilgili özel bir isteği varsa dokümana "Ekranlar ve tasarım" notu ekle
      (hangi ekran, neden yeni örnek gerekiyor) ve `node "<eklenti>/bin/sdlc.mjs" design-required` çalıştır.
      Analiz onaylandıktan sonra, plandan önce bu ekranın örneği `ui-design` ile onaylatılır. Mevcut örneklere
-     benzeyen standart form, liste ve ayrıntı ekranlarında gerekmez.
+     benzeyen standart form, liste ve ayrıntı ekranlarında gerekmez. İstisna: `design-status` çıktısında
+     `design.exists` `false` ve `frontendCode` `false` ise ve istek ekran ekliyorsa (projenin ilk ekranları)
+     standart ekranlarda da notu ekle ve `design-required` çalıştır; tasarım `ui-design` ile önce kurulur.
    - Kabul kriterleri (8): her biri `AC-<NNN>-<NN>` kimlikli (NNN bu CR'ın numarası, NN 01'den artan),
      Given / When / Then biçiminde ve otomatik testle doğrulanabilir olmalı. "Hızlı", "kullanıcı dostu" gibi
      ölçülemeyen ifadeler yerine gözlenebilir sonuç yaz (ör. "Then fatura PDF olarak iner").

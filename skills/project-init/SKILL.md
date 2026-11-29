@@ -67,15 +67,16 @@ description: "Bir projeyi ekip SDLC sürecine hazırlar: gerekirse sürüm takib
    `skipped` listeleri gelir; kurulum kendi değişiklik talebinde (CR-000, onaylı) kaydedilir.
 8. Gerekirse düzelt ve kaydet (kurulum branch'inde, onaylı CR olduğu için düzenleme serbesttir):
    - Testler `tests` klasöründe değilse `.sdlc/config.json` içindeki `testPaths` değerini gerçek klasörlere ayarla.
-   - `skipped` içinde `CLAUDE.md` varsa mevcut dosyaya şablondaki çalışma kurallarını ve `@docs/sdlc/lessons.md`
-     satırını ekle.
+   - `skipped` içinde `CLAUDE.md` varsa mevcut dosyaya şablondaki çalışma kurallarını, `@docs/sdlc/lessons.md`
+     satırını ve `## Tasarım kuralları` başlığıyla altındaki `@docs/design/kurallar.md` satırını ekle.
    - Hiç test yoksa kullanıcı onayıyla en küçük test altyapısını ve geçen tek bir örnek testi ekle; aksi
      halde ana sürüme alma testlerde takılır.
    - Testler başarısızsa ve kullanıcı 6. adımda düzeltmeyi onayladıysa testleri burada düzelt.
    - Sunucu adresi verildiyse `.sdlc/config.json` içindeki `deploy.host` alanına yaz; verilmediyse `null`
      bırak. Hazır bir IP varsayma.
    - Ön yüz klasörlerini kendin tespit et (ekran dosyalarının bulunduğu klasörler, ör. `web/`, `src/pages/`,
-     `frontend/`). Varsa kullanıcıdan klasör adı doğrulamasını isteme; bulduğunu sade dille söyle ve
+     `frontend/`; ipuçları `*.html`, `*.css`, `*.tsx`, `*.vue`, `*.svelte`, şablon klasörleri). Bir klasörde arka
+     uç dosyaları da varsa daha dar önekler seç (ör. `app/` yerine `app/components/`; `app/api/` girmez). Varsa kullanıcıdan klasör adı doğrulamasını isteme; bulduğunu sade dille söyle ve
      varsayılan olarak öner ("Uygulamanın ekranlarının kodunu buldum; bundan sonra ekranlara yapılan
      değişiklikler önce onaylı tasarıma bakacak. Böyle ayarlayayım mı?"). Kullanıcı itiraz etmezse
      `node "<eklenti>/bin/sdlc.mjs" design-paths --set "<klasör>/,<klasör>/"` çalıştır.
