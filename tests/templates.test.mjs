@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readStatus, extractAcIds } from '../lib/analysis.mjs';
+import { parseDesign, readDesignApproval, DESIGN_TEMPLATE_SENTENCE } from '../lib/design.mjs';
 
 const T = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'templates', 'project');
 const read = (p) => fs.readFileSync(path.join(T, p), 'utf8');
@@ -53,4 +54,74 @@ test('INDEX.md tablo başlığı ve config şablonu', () => {
   assert.match(read('docs/analysis/INDEX.md'), /^\| No \| Başlık \| Durum \| Tarih \| Etkilenen modüller \|\n\|---\|---\|---\|---\|---\|$/m);
   const cfg = JSON.parse(read('.sdlc/config.json'));
   assert.equal(cfg.testCommand, '{{testCommand}}');
+});
+
+const DESIGN_HEADINGS = [
+  '## 1. Genel izlenim ve hedef kullanıcı',
+  '## 2. Renkler',
+  '## 3. Yazı',
+  '## 4. Boşluk ve ızgara',
+  '## 5. Sayfa iskeleti',
+  '## 6. Bileşenler',
+  '## 7. Etkileşim ve kullanım',
+  '## 8. Örnek sayfalar',
+  '## 9. Geri bildirim geçmişi',
+];
+
+test('tasarim.md: şablon sayılır, durum satırları ve 9 bölüm yönlendirmesi var', () => {
+  const md = read('docs/design/tasarim.md');
+  assert.equal(parseDesign(md).exists, false);
+  assert.match(md, /^Kaynak: Yeni tasarım$/m);
+  assert.match(md, /^Durum: Taslak$/m);
+  const lines = md.split('\n');
+  assert.ok(lines.includes(DESIGN_TEMPLATE_SENTENCE), 'şablon cümlesi kendi paragrafında birebir olmalı');
+  for (const h of DESIGN_HEADINGS) {
+    const i = lines.indexOf(h);
+    assert.ok(i >= 0, `eksik başlık: ${h}`);
+    const next = lines.slice(i + 1).find((l) => l.trim() !== '');
+    assert.ok(next !== undefined, `${h} altında yönlendirme satırı yok`);
+    assert.doesNotMatch(next, /^#/, `${h} altında yönlendirme yerine başlık var`);
+  }
+  assert.ok(fs.existsSync(path.join(T, 'docs/design/ornekler/.gitkeep')), 'ornekler/.gitkeep yok');
+});
+
+test('kurallar.md: başlık ve her oturumda yüklenme açıklaması', () => {
+  const md = read('docs/design/kurallar.md');
+  assert.match(md, /^# Tasarım Kuralları$/m);
+  for (const s of ['her oturumda', 'yeni geliştirmede', "CR'larda", 'sdlc design-rule']) {
+    assert.ok(md.includes(s), `kurallar.md "${s}" içermeli`);
+  }
+});
+
+test('CLAUDE.md tasarım bloğunu ve çalışma kurallarını içerir', () => {
+  const md = read('CLAUDE.md');
+  const lines = md.split('\n');
+  const lessons = lines.indexOf('@docs/sdlc/lessons.md');
+  const header = lines.indexOf('## Tasarım kuralları');
+  assert.ok(lessons >= 0 && header > lessons, 'tasarım bloğu derslerden sonra olmalı');
+  assert.equal(lines[header + 2], '@docs/design/kurallar.md');
+  const rule1 = '- Ön yüz değişiklikleri docs/design/tasarim.md, docs/design/kurallar.md ve docs/design/ornekler/ altındaki onaylı örneklere birebir uyar; kullanıcı açıkça istemedikçe mevcut görünüm değiştirilmez.';
+  const rule2 = '- Görünüm veya kullanım hakkındaki her geri bildirim sdlc:ui-design ile tasarım dosyalarına işlenir.';
+  assert.ok(lines.includes(rule1), 'birinci tasarım çalışma kuralı yok');
+  assert.ok(lines.includes(rule2), 'ikinci tasarım çalışma kuralı yok');
+});
+
+test('.sdlc/config.json frontendPaths alanını acceptanceCommand sonrası taşır', () => {
+  const cfg = JSON.parse(read('.sdlc/config.json'));
+  assert.deepEqual(cfg.frontendPaths, []);
+  const keys = Object.keys(cfg);
+  assert.equal(keys[keys.indexOf('acceptanceCommand') + 1], 'frontendPaths');
+});
+
+test('CR şablonu: Tasarım onayı Durum satırının hemen altında, Gerekmiyor', () => {
+  const md = read('docs/analysis/cr/_SABLON.md');
+  const lines = md.split('\n');
+  const i = lines.findIndex((l) => l.startsWith('Durum:'));
+  assert.ok(i >= 0, 'Durum satırı yok');
+  assert.equal(lines[i + 1], 'Tasarım onayı: Gerekmiyor');
+  assert.equal(readDesignApproval(md), 'Gerekmiyor');
+});
+
+test('BRD şablonunda Tasarım onayı satırı yok', () => {
+  assert.doesNotMatch(read('docs/analysis/brd/_SABLON.md'), /Tasarım onayı/);
 });

@@ -8,6 +8,10 @@ Bu proje `sdlc` eklentisiyle yönetilir. Aşağıdaki kurallar her oturumda geç
 
 @docs/sdlc/lessons.md
 
+## Tasarım kuralları
+
+@docs/design/kurallar.md
+
 ## Çalışma kuralları
 
 - İlk iş analizi BRD'dir (sdlc:brd-analysis); sonraki değişiklikler CR'dır (sdlc:cr-analysis).
@@ -17,3 +21,5 @@ Bu proje `sdlc` eklentisiyle yönetilir. Aşağıdaki kurallar her oturumda geç
 - Deploy yalnızca `sdlc deploy` ile yapılır (sdlc:deploy); sunucuya ssh, scp, rsync, uzak docker veya başka bir yolla elle bağlanma.
 - Dosyaları Bash ile (echo/sed yönlendirmesi gibi) değiştirme; Write veya Edit araçlarını kullan.
 - Kullanıcı analizde veya testte bir hata söylerse: hatayı düzelt, genellenebilir bir kural olarak `docs/sdlc/lessons.md` dosyasına ekle (tarih, kim, bağlam, kural), sonra commit ve push et.
+- Ön yüz değişiklikleri docs/design/tasarim.md, docs/design/kurallar.md ve docs/design/ornekler/ altındaki onaylı örneklere birebir uyar; kullanıcı açıkça istemedikçe mevcut görünüm değiştirilmez.
+- Görünüm veya kullanım hakkındaki her geri bildirim sdlc:ui-design ile tasarım dosyalarına işlenir.
