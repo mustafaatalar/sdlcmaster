@@ -204,6 +204,55 @@ test('setup: sudoers yalnız sdlc-remote\'un komutları; visudo başarısızsa d
   assert.ok(!fs.existsSync(path.join(bad.sudoers, 'sdlc')));
 });
 
+test('setup: certbot sarmalayıcısı iki satırlık / kontrol karakterli alan adını reddeder', opts, () => {
+  const h = makeHost();
+  const r = runSetup(h);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  const wrapper = path.join(h.sbin, 'sdlc-certbot');
+  // grep satır satır eşleştiği için bu girdi eskiden geçebiliyordu; tüm değer sınanmalı.
+  const twoLine = spawnSync(wrapper, ['ornek.com\nevil.com'], { encoding: 'utf8' });
+  assert.equal(twoLine.status, 2, twoLine.stderr);
+  assert.match(twoLine.stderr, /alan adı/i);
+  const trailing = spawnSync(wrapper, ['ornek.com\n'], { encoding: 'utf8' });
+  assert.equal(trailing.status, 2, trailing.stderr);
+  assert.match(trailing.stderr, /alan adı/i);
+  const control = spawnSync(wrapper, ['ornek.com\u0007'], { encoding: 'utf8' });
+  assert.equal(control.status, 2, control.stderr);
+  // Geçerli alan adı doğrulamadan geçmeli: certbot çağrısı yerine exit 0 koyan bir kopya ile sınanır.
+  const src = read(wrapper);
+  const copy = path.join(h.base, 'sdlc-certbot-kopya');
+  const replaced = src.replace(/^exec .*$/m, 'exit 0');
+  assert.notEqual(replaced, src, 'certbot exec satırı bulunamadı');
+  fs.writeFileSync(copy, replaced);
+  fs.chmodSync(copy, 0o755);
+  assert.equal(spawnSync(copy, ['ornek.com'], { encoding: 'utf8' }).status, 0);
+});
+
+test('setup: deploy kullanıcısı yokken (getent çıkış 2) DRYRUN ok:true ile tamamlanır', opts, () => {
+  const h = makeHost();
+  h.fake('getent', 'exit 2');
+  const r = runSetup(h);
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(r.json.ok, true);
+  assert.equal(r.json.step, undefined);
+  assert.match(r.stdout, /^> plan: useradd .*deploy/m);
+  assert.doesNotMatch(r.stdout, /adımında durdu/);
+  assert.equal(read(h.auth), `${KEY}\n`);
+});
+
+test('setup: kısıtlayıcı umask 077 dizinleri deploy için gezilebilir bırakır', opts, () => {
+  const h = makeHost();
+  const r = runSetup(h, { payload: `umask 077\n${setupPayload()}` });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  assert.equal(r.json.ok, true);
+  for (const d of [h.root, path.join(h.root, '.sdlc'), path.join(h.root, '.sdlc', 'bin')]) {
+    assert.equal(fs.statSync(d).mode & 0o777, 0o755, `${d} deploy tarafından gezilemiyor`);
+  }
+  const remote = path.join(h.root, '.sdlc', 'bin', 'sdlc-remote');
+  assert.equal(fs.statSync(remote).mode & 0o777, 0o755);
+  assert.equal(read(h.auth), `${KEY}\n`);
+});
+
 test('setup: certbot hesabı varsa register planlanmaz', opts, () => {
   const h = makeHost();
   const acc = path.join(h.le, 'accounts', 'acme-v02.api.letsencrypt.org', 'directory', 'abc');

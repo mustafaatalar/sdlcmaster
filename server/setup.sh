@@ -284,8 +284,9 @@ main() {
   if is_dry; then plan "usermod -aG docker $DEPLOY_USER"; else usermod -aG docker "$DEPLOY_USER" < /dev/null; fi
 
   # deploy ev dizini /home/deploy varsayılmaz; passwd veritabanından okunur.
+  # Kullanıcı yoksa getent 2 ile çıkar; `|| true` olmadan set -e + ERR trap kurulumu burada durdururdu.
   if command -v getent > /dev/null 2>&1; then
-    DEPLOY_HOME=$(getent passwd "$DEPLOY_USER" 2> /dev/null < /dev/null | cut -d: -f6)
+    DEPLOY_HOME=$(getent passwd "$DEPLOY_USER" 2> /dev/null < /dev/null | cut -d: -f6 || true)
   fi
   [ -n "$DEPLOY_HOME" ] || DEPLOY_HOME="/home/$DEPLOY_USER"
   [ -n "$AUTH" ] || AUTH="$DEPLOY_HOME/.ssh/authorized_keys"
@@ -305,7 +306,7 @@ main() {
   certbot_wrapper="$SBIN/sdlc-certbot"
   certbot_tmp="$certbot_wrapper.$$"
   cat > "$certbot_tmp" <<EOF
-#!/bin/sh
+#!/bin/bash
 # sdlc kurulumu tarafından yönetilir; sdlc-remote'un certbot çağrısını sarmalar.
 set -eu
 if [ "\$#" -ne 1 ]; then
@@ -313,7 +314,9 @@ if [ "\$#" -ne 1 ]; then
   exit 2
 fi
 re='$RE_DOMAIN'
-if ! printf '%s' "\$1" | LC_ALL=C grep -Eq "\$re"; then
+# Yeni satır/kontrol karakteri içeren argüman ya da alan adı biçimine uymayan değer reddedilir.
+# grep satır satır eşleştiği için iki satırlık ("a.com\\nb.com") girdi geçebilirdi; burada tüm değer sınanır.
+if [[ \$1 == *[[:cntrl:]]* ]] || [[ ! \$1 =~ \$re ]]; then
   echo "Geçersiz alan adı: \$1" >&2
   exit 2
 fi
@@ -428,6 +431,33 @@ EOF
   # ---------------------------------------------------------------- public key (sdlc-remote add-key)
 
   step "anahtar"
+  # deploy kullanıcısı anahtarı ekleyebilmeli ve sdlc-remote'u çalıştırabilmeli. Önceki bir çalıştırmadan
+  # kalan root:root .ssh ve kısıtlayıcı root umask'ı (ör. 077) anahtar adımını kilitlemesin diye sahiplik/izin
+  # burada, anahtar çağrısından ÖNCE onarılır (sondaki toplu chown tek başına yeterli değildi).
+  deploy_ssh_dir=""
+  case "$AUTH" in
+    */*) deploy_ssh_dir=$(dirname "$AUTH") ;;
+  esac
+  case "$deploy_ssh_dir" in
+    ''|.|/) deploy_ssh_dir="" ;;
+  esac
+  if [ -n "$deploy_ssh_dir" ] && [ -d "$deploy_ssh_dir" ]; then
+    chmod 700 "$deploy_ssh_dir" 2> /dev/null || true
+  fi
+  for f in "$ROOT" "$ROOT/.sdlc" "$ROOT/.sdlc/bin"; do
+    [ -d "$f" ] || continue
+    chmod 755 "$f" 2> /dev/null || true
+  done
+  if [ -f "$remote_file" ]; then chmod 755 "$remote_file" 2> /dev/null || true; fi
+  if ! is_dry; then
+    if [ -n "$deploy_ssh_dir" ] && [ -d "$deploy_ssh_dir" ]; then
+      chown "$DEPLOY_USER:$DEPLOY_USER" "$deploy_ssh_dir" 2> /dev/null || true
+    fi
+    for f in "$ROOT" "$ROOT/.sdlc" "$ROOT/.sdlc/bin" "$remote_file"; do
+      [ -e "$f" ] || continue
+      chown "$DEPLOY_USER:$DEPLOY_USER" "$f" 2> /dev/null || true
+    done
+  fi
   key_result=""
   if is_dry; then
     if ! key_result=$(printf '%s\n' "$PUBKEY" | SDLC_AUTH_KEYS="$AUTH" "$remote_file" add-key); then
