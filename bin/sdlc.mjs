@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { initProject } from '../lib/init.mjs';
 import {
@@ -29,7 +30,7 @@ import { approvalError, crState } from '../lib/cr.mjs';
 import { DockerError, checkCompose, composeConfig, composeFile, composeRun, hasDb } from '../lib/docker.mjs';
 import { waitHealthy } from '../lib/health.mjs';
 import { freePort, writeOverride } from '../lib/preview.mjs';
-import { RemoteError, ensureRemoteScript, runRemote } from '../lib/remote.mjs';
+import { RemoteError, ensureRemoteScript, runRemote, runSetup } from '../lib/remote.mjs';
 import { UNVERIFIED_HINT, deployFailureMessage, dnsDecision, releaseId, rollbackReport, tail40, verifyLive } from '../lib/deploy.mjs';
 import { fileURLToPath } from 'node:url';
 
@@ -659,7 +660,46 @@ async function cmdEnv({ positional }, cwd) {
   return { keys: r.keys };
 }
 
-const SERVER_ACTIONS = { 'add-key': serverAddKey };
+const SERVER_ACTIONS = { 'add-key': serverAddKey, setup: serverSetup };
+
+const SETUP_USAGE = 'Kullanım: sdlc server setup --host <ip> --email <e-posta> [--key <açık anahtar dosyası>].';
+const RE_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const RE_PUBKEY = /^(ssh|ecdsa)-[A-Za-z0-9@.-]+ [A-Za-z0-9+/]+=*( [^\x00-\x1f]*)?$/;
+
+// --key verilmişse onu, yoksa ~/.ssh/id_ed25519.pub → ~/.ssh/id_rsa.pub sırasıyla okur.
+function readSetupKey(cwd, keyOpt) {
+  let file = null;
+  if (keyOpt === true) fail(SETUP_USAGE);
+  if (typeof keyOpt === 'string') {
+    file = path.resolve(cwd, keyOpt);
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) fail(`Anahtar dosyası bulunamadı: ${keyOpt}`);
+  } else {
+    for (const name of ['id_ed25519.pub', 'id_rsa.pub']) {
+      const candidate = path.join(os.homedir(), '.ssh', name);
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        file = candidate;
+        break;
+      }
+    }
+    if (file === null) fail('SSH anahtarı bulunamadı (~/.ssh/id_ed25519.pub ya da ~/.ssh/id_rsa.pub); --key ile açık anahtar dosyasını verin.');
+  }
+  const key = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n').replace(/^\uFEFF/, '').replace(/\s+$/, '');
+  if (/[\r\n]/.test(key) || !RE_PUBKEY.test(key)) fail('Geçersiz public key: ssh- ya da ecdsa- ile başlayan tek satır olmalı.');
+  return key;
+}
+
+// Sunucu kurulumu proje dışında da çalışır (requireProject yok); bağlantı root@host iledir.
+async function serverSetup({ opts }, cwd) {
+  const { host, email } = opts;
+  if (typeof host !== 'string' || host.trim() === '') fail(SETUP_USAGE);
+  if (typeof email !== 'string' || email.trim() === '') fail(SETUP_USAGE);
+  if (!RE_EMAIL.test(email)) fail(`Geçersiz e-posta adresi: ${email}`);
+  const key = readSetupKey(cwd, opts.key);
+  const r = await runSetup(host, { email, pubkeyB64: Buffer.from(key, 'utf8').toString('base64') });
+  if (!r.result) fail(`Sunucu kurulumu yanıtı okunamadı: ${(r.stderr || r.lines.join('\n')).trim() || 'çıktı boş'}`);
+  if (!r.result.ok) fail(r.result.message || 'Sunucu kurulumu başarısız oldu.');
+  return { ...r.result, host };
+}
 
 async function serverAddKey({ positional }, cwd) {
   const [, keyFile] = positional;

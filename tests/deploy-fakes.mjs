@@ -86,6 +86,10 @@ else if (/sdlc-remote deploy /.test(cmd)) {
 } else if (/sdlc-remote add-key/.test(cmd)) {
   last(env.FAKE_REMOTE_ADDKEY ?? JSON.stringify({ ok: true, added: true }));
 } else if (/sdlc-remote confirm /.test(cmd)) last('{"ok":true}');
+else if (/^bash -s -- /.test(cmd)) {
+  out('> plan: kurulum');
+  last(env.FAKE_REMOTE_SETUP_RESULT ?? JSON.stringify({ ok: true, os: 'ubuntu-24.04', installed: [], existing: { ports: [22], nginxSites: [], containers: [] }, rootLoginAdvice: true }));
+}
 else last('{"ok":false,"message":"bilinmeyen"}');
 `;
 
