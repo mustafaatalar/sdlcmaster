@@ -5,14 +5,16 @@ import { makeTempRepo, runHook } from './helpers.mjs';
 
 const HOOK = path.resolve('hooks/guard-remote.mjs');
 const run = (cwd, command, tool_name = 'Bash') => runHook(HOOK, { cwd, tool_name, tool_input: { command } });
+const MSG = "Bu projede sunucuya elle bağlanılmaz. Deploy, durum, geri alma ve gizli değerler yalnız sdlc komutlarıyla yapılır (sdlc:deploy skill'i).";
 
 test('SDLC projesinde ssh/scp/sftp/mosh engellenir', () => {
   const d = makeTempRepo();
   for (const c of ['ssh root@1.2.3.4 ls', 'cd x && scp a h:/b', 'sftp h', 'mosh h', 'bash -c "ssh h"']) {
     const r = run(d, c);
     assert.equal(r.code, 2, c);
-    assert.match(r.stderr, /Bu projede sunucuya elle bağlanılmaz/);
+    assert.equal(r.stderr.trim(), MSG, c);
   }
+  assert.doesNotMatch(run(d, 'ssh h').stderr, /henüz kurulu değil/);
 });
 test('rsync yalnız uzak hedefte engellenir', () => {
   const d = makeTempRepo();

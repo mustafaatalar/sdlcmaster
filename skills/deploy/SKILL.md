@@ -28,13 +28,28 @@ geri almayı ve gizli değerleri yürütür. Sunucuya yalnız aşağıdaki `sdlc
 - Önce `node "<eklenti>/bin/sdlc.mjs" docker-check` çalıştır. Eksik ya da kurala uymayan Docker dosyaları
   varsa kullanıcıya sade dille söyle ve dosyaları Docker sözleşmesine göre bir CR içinde yaz (doğrudan main'de
   değil).
-- `node "<eklenti>/bin/sdlc.mjs" preview` çalıştır. Bu komut uygulamayı bilgisayarında Docker ile açar, kabul
-  testlerini çalıştırır ve adresi verir.
+- `node "<eklenti>/bin/sdlc.mjs" preview` komutunu da arka planda çalıştır (Bash aracında `run_in_background`
+  kullan); imajları derler ve kabul testlerini koşar. Bitince adresi ve test sonucunu kullanıcıya raporla.
 - Başarılıysa adresi (`http://localhost:<port>`) ve test sonucunu söyle; kullanıcı uygulamayı denesin. Durum
   "Önizlemede" olur, container'lar açık kalır. Kullanıcı düzeltme isterse geliştirmeye dön ve sonra yeniden
   önizleme al.
 - Önizlemeyi kapatmak için `node "<eklenti>/bin/sdlc.mjs" preview --stop`; yerel verileri de silmek için
   `node "<eklenti>/bin/sdlc.mjs" preview --stop --clean`.
+
+## Docker sözleşmesi
+
+Docker dosyalarını yazarken bu kurallara uy; `docker-check` ihlal listesini düzelttikten sonra yeniden çalıştır.
+
+- Proje kökünde `docker-compose.yml` (ya da `compose.yml`) olmalı.
+- Uygulama servisinin adı `deploy.service` olmalı (varsayılan `web`) ve container içinde `deploy.port`ta
+  (varsayılan 8080) HTTP dinlemeli.
+- Hiçbir serviste `ports:` olmamalı; portu deploy katmanı verir.
+- Hiçbir serviste `container_name` kullanılmamalı.
+- Veritabanı varsa servis adı `db`, imaj `postgres:*` ve verisi adlandırılmış volume'da olmalı; `POSTGRES_DB` ve
+  `POSTGRES_USER` tanımlanmalı. `POSTGRES_PASSWORD` yalnız `db` servisinde olabilir.
+- Bind mount (host yolu bağlama) kullanılmamalı; yalnız adlandırılmış volume.
+- Migration'lar uygulama açılırken otomatik çalışmalı; deploy ayrı bir migration komutu çalıştırmaz.
+- Gizli değerler compose'a yazılmamalı; `env_file: .env` ve `required: false` ile okunmalı.
 
 ## Deploy
 
@@ -50,6 +65,8 @@ geri almayı ve gizli değerleri yürütür. Sunucuya yalnız aşağıdaki `sdlc
 ## Durum, doğrulama ve geri alma
 
 - Canlıda hangi sürümün olduğunu sormak için `node "<eklenti>/bin/sdlc.mjs" deploy --status` çalıştır.
+- Bir sürüm doğrulanmamışken (`verified: false`) yeni deploy reddedilir. Kullanıcı doğrula ya da geri al demeden
+  yeniden deploy etme.
 - Sunucu sürümü doğrulanmamış derse (`verified: false`), kullanıcıya "doğrula mı, geri al mı?" diye sor.
   "Doğrula" derse `node "<eklenti>/bin/sdlc.mjs" deploy --verify` çalıştır; kabul testleri yeniden koşar.
 - Elle geri alma varsayılan olarak yalnız uygulamayı önceki sürüme döndürür:
@@ -64,6 +81,8 @@ geri almayı ve gizli değerleri yürütür. Sunucuya yalnız aşağıdaki `sdlc
 
 - Gizli değerleri sohbette isteme ve hiçbir zaman gösterme. Kullanıcı değerleri kendi `.sdlc/secrets.env`
   dosyasına kendisi yazar; dosya sürüm takibine girmez.
+- `.sdlc/secrets.env` dosyasını açma, okuma ve içeriğini yazdırma. Kullanıcıya yalnız biçimini söyle: her
+  satırda bir `ANAHTAR=değer`.
 - Dosya hazırsa `node "<eklenti>/bin/sdlc.mjs" env set` ile sunucuya gönder. Bu komut değerleri ekrana yazmaz;
   yeni değerler bir sonraki deploy'da etkin olur.
 

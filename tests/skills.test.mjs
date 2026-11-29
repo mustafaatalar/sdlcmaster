@@ -205,19 +205,22 @@ test('deploy: önizleme, dağıtım, doğrulama, geri alma ve gizli değer akı�
   for (const s of [
     'preview', '--stop', '--clean', 'docker-check', '--status', '--verify', '--rollback', '--with-db',
     '--backup-info', 'env set', '.sdlc/secrets.env', 'run_in_background', 'BASE_URL', 'CR',
+    'container_name', 'ports', 'env_file', 'deploy.service', 'deploy.port', 'required: false',
   ]) {
     assert.ok(md.includes(s), `deploy "${s}" içermeli`);
   }
   for (const s of ['arka planda', 'doğrula mı, geri al mı?', 'sunucuya']) {
     assert.ok(md.includes(s), `deploy "${s}" içermeli`);
   }
+  // Gizli değer dosyası okunmaz: Claude yalnız biçimini söyler.
+  assert.match(md, /`\.sdlc\/secrets\.env` dosyasını açma, okuma ve içeriğini yazdırma/);
 });
 
 test('server-setup: root SSH, sunucu adresi/e-posta, existing raporu ve add-key', () => {
   const md = skill('server-setup');
   for (const s of [
     'root', '--host', '--email', 'server setup', 'server add-key', 'existing', '9100', 'şifre',
-    "Let's Encrypt", 'root girişini kapat', 'kullanıcı',
+    "Let's Encrypt", 'root girişini kapat', 'kullanıcı', 'deploy.host', 'deploy.user', 'DNS A kaydı',
   ]) {
     assert.ok(md.includes(s), `server-setup "${s}" içermeli`);
   }

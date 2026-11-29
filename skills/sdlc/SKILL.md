@@ -77,9 +77,9 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
    `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır. "Tamam", "olur" gibi belirsiz cevaplarda "Ana sürüme
    birleştireyim mi?" diye açıkça sor; onayı kendin çıkarma. Komut ana sürümü günceller, birleştirir, testleri
    yeniden çalıştırır (başarısızsa birleştirmeyi geri alır) ve remote varsa gönderir. Sonucu sade dille söyle.
-   - "deploy et" dendiyse birleştirme gerekiyorsa önce yukarıdaki `merge` adımını tamamla, sonra `deploy`
-     skill'ine geç ve dağıtımı oradaki adımlarla yap. Onay yoksa ya da geliştirme bitmemişse deploy yapma,
-     nedenini söyle.
+   - "deploy et" dendiyse önce işin ana sürüme girip girmediğine bak: iş henüz birleştirilmediyse yukarıdaki
+     `merge` adımını çalıştır; iş zaten birleştirme sonrası ana sürümdeyse doğrudan `deploy` skill'ine geç ve
+     dağıtımı oradaki adımlarla yap. Onay yoksa ya da geliştirme bitmemişse deploy yapma, nedenini söyle.
    - Birleştirilen iş bir BRD ise (`cr.kind` `brd`) ardından `baseline-analysis` skill'ini "BRD'den türet"
      modunda kullan; sonraki her yeni istek bir CR'dır.
    - Hata "Çakışma var: ..." ise (ana sürüm bu iş açıldıktan sonra başka bir değişiklikle değişti): iş branch'inde
@@ -106,7 +106,7 @@ Karşılaşabileceğin engeller:
 
 > "main'e doğrudan push yapılamaz; birleştirme 'sdlc merge' ile yapılır."
 
-> "Bu projede sunucuya elle bağlanılmaz."
+> "Bu projede sunucuya elle bağlanılmaz. Deploy, durum, geri alma ve gizli değerler yalnız sdlc komutlarıyla yapılır (sdlc:deploy skill'i)."
 
 - "Testler başarısız, commit engellendi." veya "... push engellendi." → testleri düzelt, sonra tekrar dene.
   Kullanıcıya hangi davranışın bozulduğunu sade dille özetle; kod bilgisi bekleme.

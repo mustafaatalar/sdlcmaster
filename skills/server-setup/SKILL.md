@@ -33,14 +33,20 @@ sunucuya yalnız `sdlc` komutlarıyla bağlanır; şifre istemez, mevcut hiçbir
 3. `node "<eklenti>/bin/sdlc.mjs" server setup` komutunu sunucu adresi ve e-posta ile çalıştır: `--host`
    sunucunun adresi, `--email` sertifika e-postasıdır. Anahtar dosyası otomatik bulunamazsa `--key <dosya>` ile
    açık anahtar dosyasını ver. Komut uzun sürebilir; bitince sonucu bekle ve raporla.
-4. Dönen `existing` raporunu sade dille aktar: kurulan bileşenler, sunucuda dinlenen portlar, nginx'teki
+   - Bağlantı kurulamazsa adresin ya da anahtar erişiminin yanlış olabileceğini söyle ve komutun verdiği
+     mesajı olduğu gibi aktar.
+4. Kurulum başarılıysa sunucuyu projeye kaydet: `.sdlc/config.json` içinde `deploy.host` sunucunun adresi,
+   `deploy.user` ise `deploy` olacak. Bu değişikliği normal süreçteki gibi bir CR/branch içinde yap (ya da
+   `project-init` ile). Kullanıcıya alan adının DNS A kaydını bu sunucunun IP adresine yönlendirmesini
+   hatırlat; sonra `deploy` skill'iyle devam et.
+5. Dönen `existing` raporunu sade dille aktar: kurulan bileşenler, sunucuda dinlenen portlar, nginx'teki
    sdlc dışı siteler ve çalışan container'lar. Kurulum hiçbir şeyi silmez.
    - Örnek: 9100 portunda dün elle kurulmuş eski bir uygulama görünüyorsa bunu söyle. Onu kaldırıp
      kaldırmamaya ve nasıl kaldırılacağına kullanıcı karar verir; kaldırma işini de kullanıcı yapar. Claude
      o uygulamaya, portuna veya dosyalarına dokunmaz.
-5. Kurulum başarılıysa kullanıcıya root girişini kapatmasını öner: artık günlük işler `deploy` kullanıcısıyla
+6. Kurulum başarılıysa kullanıcıya root girişini kapatmasını öner: artık günlük işler `deploy` kullanıcısıyla
    yapılır. Kapatma kararı ve işlemi kullanıcıya aittir; Claude sunucu ayarına elle bağlanıp değiştirmez.
-6. Ekibe yeni bir üye katıldığında onun açık anahtar dosyasını `node "<eklenti>/bin/sdlc.mjs" server add-key
+7. Ekibe yeni bir üye katıldığında onun açık anahtar dosyasını `node "<eklenti>/bin/sdlc.mjs" server add-key
    <dosya>` ile ekle. Bu, yeni üyenin deploy için sunucuya erişebilmesini sağlar; root yetkisi vermez.
 
 ## Kurallar
