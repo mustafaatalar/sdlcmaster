@@ -60,7 +60,9 @@ test('ilk deploy başarılı: port, ports.tsv, nginx, release.json, state', opts
   assert.equal((fs.statSync(path.join(env, '.env')).mode & 0o777).toString(8), '600');
 
   const st = srv.state('deneme');
-  assert.deepEqual(st, { current: id, previous: null, verified: false, ports: { internal: Number(internal), external: j.port } });
+  assert.deepEqual(st, {
+    current: id, previous: null, verified: false, ports: { internal: Number(internal), external: j.port }, url: j.url, health: '/',
+  });
   assert.equal(srv.current('deneme'), id);
   assert.match(fs.readFileSync(path.join(env, 'deploy.log'), 'utf8'), new RegExp(`\\t${id}\\tTest Kullanici\\tbaşarılı\\n$`));
   assert.ok(!fs.existsSync(path.join(env, '.lock')), 'kilit kaldırılmamış');

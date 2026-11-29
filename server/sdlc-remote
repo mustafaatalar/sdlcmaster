@@ -4,6 +4,12 @@
 #   sdlc-remote --version
 #   sdlc-remote deploy <proje> <sürüm-id> --service <ad> --port <n> --health <yol> [--domain <d> --https] --by <isim>
 #     (stdin: git archive tar akışı)
+#   sdlc-remote rollback <proje> [--app-only]
+#   sdlc-remote confirm <proje>
+#   sdlc-remote status <proje>
+#   sdlc-remote backup-info <proje>
+#   sdlc-remote env-set <proje>      (stdin: KEY=VALUE satırları)
+#   sdlc-remote add-key              (stdin: tek satır public key)
 # Çıktı: ilerleme satırları ("> ...") ve son satırda tek satır JSON. Exit kodu JSON'daki ok ile tutarlı.
 # Taşınabilir bash (bash 3.2+): ilişkisel dizi, ${x,,}, readarray, realpath kullanılmaz.
 set -euo pipefail
@@ -132,12 +138,20 @@ state_unverified() {
   [ -f "$f" ] && grep -Eq '"verified"[[:space:]]*:[[:space:]]*false' "$f"
 }
 
-# write_state <current> <previous|""> <true|false> <iç-port> <dış-port>
+# write_state <current> <previous|""> <true|false> <iç-port> <dış-port> <adres|""> <sağlık-yolu|"">
+# Adres: son başarılı deploy'un adresi (status bunu söyler); sağlık yolu: elle geri almanın kullandığı yol.
 write_state() {
   local f tmp; f=$(state_file); tmp="$f.tmp.$$"
-  printf '{"current":%s,"previous":%s,"verified":%s,"ports":{"internal":%s,"external":%s}}\n' \
-    "$(json_str_or_null "$1")" "$(json_str_or_null "$2")" "$3" "$4" "$5" > "$tmp"
+  printf '{"current":%s,"previous":%s,"verified":%s,"ports":{"internal":%s,"external":%s},"url":%s,"health":%s}\n' \
+    "$(json_str_or_null "$1")" "$(json_str_or_null "$2")" "$3" "$4" "$5" \
+    "$(json_str_or_null "${6:-}")" "$(json_str_or_null "${7:-}")" > "$tmp"
   mv "$tmp" "$f"
+}
+
+# Durumu yalnız verified alanını değiştirerek yeniden yazar.
+rewrite_state_verified() { # <true|false>
+  write_state "$(state_str current)" "$(state_str previous)" "$1" "$(state_num internal)" "$(state_num external)" \
+    "$(state_str url)" "$(state_str health)"
 }
 
 # Sembolik bağın gösterdiği sürüm kimliği (yoksa boş).
@@ -173,12 +187,20 @@ take_lock() { # <dizin>
   printf '%s\n' "$$" > "$lock/pid"
 }
 
-acquire_env_lock() {
+# Proje kilidi (deploy, rollback, confirm, env-set ortak). Alınamazsa 1.
+try_env_lock() {
   mkdir -p "$ENV_DIR"
-  if ! take_lock "$ENV_DIR/.lock"; then
-    deploy_fail lock false false "Bu projede başka bir deploy sürüyor."
-  fi
+  take_lock "$ENV_DIR/.lock" || return 1
   LOCK_HELD="$ENV_DIR/.lock"
+}
+
+acquire_env_lock() {
+  try_env_lock || deploy_fail lock false false "Bu projede başka bir deploy sürüyor."
+}
+
+# Deploy dışı komutlar için: kilit alınamazsa genel hata.
+lock_or_die() {
+  try_env_lock || die "Bu projede başka bir deploy ya da işlem sürüyor; bitince tekrar deneyin."
 }
 
 acquire_ports_lock() {
@@ -502,7 +524,7 @@ deploy_fail() {
 keep_new_running() { # <stage> <firstDeploy> <mesaj>
   set_link previous "$CUR"
   set_link current "$REL"
-  write_state "$REL" "$CUR" false "$P_INT" "$P_EXT"
+  write_state "$REL" "$CUR" false "$P_INT" "$P_EXT" "$(state_str url)" "$HEALTH"
   CREATED_REL=0
   deploy_fail "$1" false "$2" "$3"
 }
@@ -684,7 +706,7 @@ cmd_deploy() {
   # 8. Geçiş, durum, saklama, günlük
   set_link previous "$CUR"
   set_link current "$REL"
-  write_state "$REL" "$CUR" false "$P_INT" "$P_EXT"
+  write_state "$REL" "$CUR" false "$P_INT" "$P_EXT" "$url" "$HEALTH"
   rm -f "$NGINX_SAVED"
   prune "$ENV_DIR/releases" "$KEEP" "$REL $CUR"
   prune "$ENV_DIR/backups" "$KEEP" ""
@@ -695,6 +717,226 @@ cmd_deploy() {
     "$(json_str "$REL")" "$(json_str "$url")" "$P_EXT" "$https_json" "$(json_str "$dns")" "$(json_str_or_null "$cert")" 2> /dev/null || true
 }
 
+# ---------------------------------------------------------------- elle geri alma, doğrulama, durum
+
+# Dosyanın değişiklik zamanı, ISO 8601 (UTC). GNU ve BSD date ikisi de -r <dosya> kabul eder.
+file_date() { date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
+
+# rollback_out <ok> <current|""> <dbRestored> <backup|""> <backupDate|""> <previousHealthy> <mesaj>; çıkar.
+rollback_out() {
+  printf '{"ok":%s,"current":%s,"dbRestored":%s,"backup":%s,"backupDate":%s,"previousHealthy":%s,"message":%s}\n' \
+    "$1" "$(json_str_or_null "$2")" "$3" "$(json_str_or_null "$4")" "$(json_str_or_null "$5")" "$6" \
+    "$(json_str "$7")" 2> /dev/null || true
+  [ "$1" = true ] || exit 1
+  exit 0
+}
+
+# rollback <proje> [--app-only]: çalışan sürümden (current) previous'a döner; otomatik geri dönüşle aynı
+# restore_release adımını kullanır. Bayraksız: veritabanı current'a geçilirken alınmış yedekten
+# (backups/<current>.dump) geri yüklenir; --app-only: yüklenmez. Doğrulanmamış (verified:false) durumdan da çalışır.
+cmd_rollback() {
+  local app_only=0 cur prev dump="" backup="" bdate="" db_json=false rc=0 health
+  [ "$#" -ge 1 ] || die "Kullanım: sdlc-remote rollback <proje> [--app-only]"
+  set_project "$1"
+  shift
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --app-only) app_only=1; shift ;;
+      *) die "Bilinmeyen seçenek: $1" ;;
+    esac
+  done
+  [ -f "$(state_file)" ] || rollback_out false "" false "" "" null "Geri dönülecek önceki sürüm yok."
+  lock_or_die
+  # İstemci koparsa da geri alma tutarlı biçimde biter; çıktı rollback.out'ta da durur.
+  : > "$ENV_DIR/rollback.out"
+  start_output_log "$ENV_DIR/rollback.out"
+  cur=$(link_release current)
+  prev=$(link_release previous)
+  if [ -z "$cur" ] || [ -z "$prev" ] || [ ! -d "$ENV_DIR/releases/$prev" ]; then
+    rollback_out false "$cur" false "" "" null "Geri dönülecek önceki sürüm yok."
+  fi
+  if [ "$app_only" = 0 ]; then
+    if [ -s "$ENV_DIR/backups/$cur.dump" ]; then
+      dump="$ENV_DIR/backups/$cur.dump"
+      backup="$cur"
+      bdate=$(file_date "$dump")
+    elif has_db "$prev"; then
+      rollback_out false "$cur" false "" "" null "Bu sürüm için veritabanı yedeği yok."
+    fi
+    # Önceki sürümde db yoksa geri yüklenecek veritabanı da yoktur: yalnız uygulama döner (dbRestored:false).
+  fi
+  health=$(state_str health)
+  [ -n "$health" ] || health="/"
+  P_INT=$(state_num internal)
+  P_EXT=$(state_num external)
+  [ -n "$P_INT" ] || rollback_out false "$cur" false "" "" null "Ortamın port bilgisi (state.json) eksik; geri alınamadı."
+  say "Elle geri alma: $cur → $prev"
+  restore_release "$cur" "$prev" "$dump" "$P_INT" "$health" || rc=$?
+  case "$rc" in
+    0|3)
+      set_link current "$prev"
+      set_link previous ""
+      write_state "$prev" "" true "$P_INT" "$P_EXT" "$(state_str url)" "$health"
+      [ -z "$dump" ] || db_json=true
+      if [ "$rc" = 0 ]; then
+        log_line "$prev" "-" "geri alındı"
+        rollback_out true "$prev" "$db_json" "$backup" "$bdate" true "Önceki sürüme ($prev) geri dönüldü."
+      fi
+      log_line "$prev" "-" "geri alındı:sağlıksız"
+      rollback_out true "$prev" "$db_json" "$backup" "$bdate" false \
+        "Önceki sürüme ($prev) geri dönüldü, ancak önceki sürüm sağlık kontrolünden geçmedi."
+      ;;
+    2)
+      log_line "$prev" "-" "geri alma başarısız"
+      rollback_out false "$cur" false "" "" null \
+        "Önceki sürüme ($prev) dönülemedi (önceki sürüm hazırlanamadı ya da çalışan sürüm durdurulamadı); hiçbir şey değişmedi, $cur çalışıyor."
+      ;;
+  esac
+  # rc 1: çalışan sürüm durduruldu, önceki açılamadı. Bağlar ve yedek aynı kalır (tekrar denenebilir),
+  # verified:false ile yeni deploy kapanır.
+  rewrite_state_verified false
+  log_line "$prev" "-" "geri alma başarısız"
+  rollback_out false "" false "" "" null \
+    "Önceki sürüme ($prev) geri dönüş tamamlanamadı; $cur durduruldu, çalışan sürüm yok. Tekrar deneyin ya da sunucuyu elle kontrol edin."
+}
+
+cmd_confirm() {
+  [ "$#" -eq 1 ] || die "Kullanım: sdlc-remote confirm <proje>"
+  set_project "$1"
+  [ -n "$(state_str current)" ] || die "Bu projede deploy edilmiş sürüm yok."
+  lock_or_die
+  rewrite_state_verified true
+  printf '{"ok":true}\n'
+}
+
+# Son 5 deploy.log satırı, JSON dize dizisi olarak.
+log_tail_json() {
+  local line first=1
+  printf '['
+  if [ -f "$ENV_DIR/deploy.log" ]; then
+    while IFS= read -r line; do
+      if [ "$first" = 1 ]; then first=0; else printf ','; fi
+      json_str "$line"
+    done < <(tail -n 5 "$ENV_DIR/deploy.log")
+  fi
+  printf ']'
+}
+
+cmd_status() {
+  local verified=false
+  [ "$#" -eq 1 ] || die "Kullanım: sdlc-remote status <proje>"
+  set_project "$1"
+  if [ ! -f "$(state_file)" ]; then
+    printf '{"ok":true,"current":null}\n'
+    return 0
+  fi
+  state_unverified || verified=true
+  printf '{"ok":true,"current":%s,"previous":%s,"verified":%s,"url":%s,"log":%s}\n' \
+    "$(json_str_or_null "$(state_str current)")" "$(json_str_or_null "$(state_str previous)")" "$verified" \
+    "$(json_str_or_null "$(state_str url)")" "$(log_tail_json)"
+}
+
+# Elle --with-db geri almanın kullanacağı yedek: çalışan sürüme geçilirken alınan backups/<current>.dump.
+cmd_backup_info() {
+  local cur dump
+  [ "$#" -eq 1 ] || die "Kullanım: sdlc-remote backup-info <proje>"
+  set_project "$1"
+  cur=$(link_release current)
+  dump="$ENV_DIR/backups/$cur.dump"
+  if [ -n "$cur" ] && [ -s "$dump" ]; then
+    printf '{"ok":true,"backup":%s,"date":%s}\n' "$(json_str "$cur")" "$(json_str "$(file_date "$dump")")"
+  else
+    printf '{"ok":true,"backup":null,"date":null}\n'
+  fi
+}
+
+# ---------------------------------------------------------------- gizli değerler ve anahtarlar
+
+RE_KEY='^[A-Za-z_][A-Za-z0-9_]*$'
+
+# env-set <proje> (stdin: KEY=VALUE): .env'de anahtar başına günceller/ekler. Değerler hiçbir çıktıya yazılmaz;
+# hata mesajları yalnız satır numarası verir. Bir satır bile geçersizse hiçbir şey yazılmaz.
+cmd_env_set() {
+  local in out line key n=0 keys="" first=1 k
+  [ "$#" -eq 1 ] || die "Kullanım: sdlc-remote env-set <proje>"
+  set_project "$1"
+  mkdir -p "$ENV_DIR"
+  lock_or_die
+  in="$ENV_DIR/.env-set.$$"
+  out="$ENV_DIR/.env.tmp.$$"
+  TMP_FILES="$TMP_FILES $in $out"
+  (umask 077 && : > "$in" && : > "$out")
+  while IFS= read -r line || [ -n "$line" ]; do
+    n=$((n + 1))
+    line=${line%$'\r'}
+    [ -n "${line//[[:space:]]/}" ] || continue
+    case "$line" in
+      '#'*) continue ;;
+      *=*) key=${line%%=*} ;;
+      *) die "Geçersiz satır $n: KEY=VALUE biçiminde değil." ;;
+    esac
+    matches "$key" "$RE_KEY" || die "Geçersiz anahtar (satır $n): harf ya da _ ile başlamalı, yalnız harf, rakam ve _ içermeli."
+    printf '%s\n' "$line" >> "$in"
+    case " $keys " in
+      *" $key "*) ;;
+      *) keys="$keys $key" ;;
+    esac
+  done
+  [ -f "$ENV_DIR/.env" ] || (umask 077 && : > "$ENV_DIR/.env")
+  # Girdide son değer geçerli; .env'deki ilk satır yerinde güncellenir, kopyaları atılır, yeniler sona eklenir.
+  awk '
+    function k(s) { return substr(s, 1, index(s, "=") - 1) }
+    NR == FNR { key = k($0); if (!(key in val)) order[++cnt] = key; val[key] = $0; next }
+    {
+      key = (index($0, "=") > 0) ? k($0) : ""
+      if (key != "" && (key in val)) {
+        if (!(key in done)) { print val[key]; done[key] = 1 }
+        next
+      }
+      print
+    }
+    END { for (i = 1; i <= cnt; i++) if (!(order[i] in done)) print val[order[i]] }
+  ' "$in" "$ENV_DIR/.env" > "$out"
+  chmod 600 "$out"
+  mv "$out" "$ENV_DIR/.env"
+  rm -f "$in"
+  printf '{"ok":true,"keys":['
+  for k in $keys; do
+    if [ "$first" = 1 ]; then first=0; else printf ','; fi
+    json_str "$k"
+  done
+  printf ']}\n'
+}
+
+# add-key (stdin: tek satır public key): deploy kullanıcısının authorized_keys dosyasına yoksa ekler.
+# Aynı anahtar (tür + gövde) zaten varsa eklenmez.
+cmd_add_key() {
+  local auth="${SDLC_AUTH_KEYS:-$HOME/.ssh/authorized_keys}" dir line key="" n=0 kt kb
+  [ "$#" -eq 0 ] || die "Kullanım: sdlc-remote add-key (stdin: public key)"
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ -n "${line//[[:space:]]/}" ] || continue
+    n=$((n + 1))
+    key=$line
+  done
+  [ "$n" = 1 ] || die "Tek satırlık bir public key bekleniyordu."
+  matches "$key" '^(ssh|ecdsa)-[A-Za-z0-9@.-]+ [A-Za-z0-9+/]+=*( [^[:cntrl:]]*)?$' \
+    || die "Geçersiz public key: ssh- ya da ecdsa- ile başlayan tek satır olmalı."
+  kt=${key%% *}
+  kb=${key#* }
+  kb=${kb%% *}
+  dir=$(dirname "$auth")
+  if [ ! -d "$dir" ]; then mkdir -p "$dir" && chmod 700 "$dir"; fi
+  if [ ! -f "$auth" ]; then (umask 077 && : > "$auth"); fi
+  if awk -v t="$kt" -v b="$kb" '{ for (i = 1; i < NF; i++) if ($i == t && $(i + 1) == b) f = 1 } END { exit !f }' "$auth"; then
+    printf '{"ok":true,"added":false}\n'
+    return 0
+  fi
+  if [ -s "$auth" ] && [ -n "$(tail -c 1 "$auth")" ]; then printf '\n' >> "$auth"; fi
+  printf '%s\n' "$key" >> "$auth"
+  printf '{"ok":true,"added":true}\n'
+}
+
 # ---------------------------------------------------------------- giriş
 
 main() {
@@ -703,6 +945,12 @@ main() {
   case "$cmd" in
     --version) printf '%s\n' "$SDLC_REMOTE_VERSION" ;;
     deploy) cmd_deploy "$@" ;;
+    rollback) cmd_rollback "$@" ;;
+    confirm) cmd_confirm "$@" ;;
+    status) cmd_status "$@" ;;
+    backup-info) cmd_backup_info "$@" ;;
+    env-set) cmd_env_set "$@" ;;
+    add-key) cmd_add_key "$@" ;;
     *) die "Bilinmeyen komut: ${cmd:-(yok)}" ;;
   esac
 }
