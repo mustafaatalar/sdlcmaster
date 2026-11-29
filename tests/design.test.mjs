@@ -1,0 +1,168 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { makeTempRepo, git } from './helpers.mjs';
+import {
+  DESIGN_REL,
+  RULES_REL,
+  SAMPLES_REL,
+  DESIGN_TEMPLATE_SENTENCE,
+  DESIGN_APPROVAL_VALUES,
+  parseDesign,
+  readDesign,
+  setDesignStatus,
+  clearApproval,
+  readDesignApproval,
+  setDesignApproval,
+  frontendCode,
+} from '../lib/design.mjs';
+
+const APPROVED = '# Tasarım\n\nKaynak: Yeni tasarım\nDurum: Onaylandı\n';
+const DRAFT = '# Tasarım\n\nKaynak: Mevcut koddan çıkarıldı\nDurum: Taslak\n';
+const TEMPLATE = `# Tasarım\n\n${DESIGN_TEMPLATE_SENTENCE}\n`;
+
+function designPath(root) {
+  return path.join(root, ...DESIGN_REL.split('/'));
+}
+
+function writeDesign(root, text) {
+  const p = designPath(root);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, text);
+}
+
+function commitAll(root, message) {
+  git(root, 'add', '-A');
+  git(root, 'commit', '-m', message);
+}
+
+test('sabitler brief ile birebir aynı', () => {
+  assert.equal(DESIGN_REL, 'docs/design/tasarim.md');
+  assert.equal(RULES_REL, 'docs/design/kurallar.md');
+  assert.equal(SAMPLES_REL, 'docs/design/ornekler');
+  assert.deepEqual([...DESIGN_APPROVAL_VALUES], ['Gerekmiyor', 'Bekliyor', 'Onaylandı']);
+});
+
+test('parseDesign null → yok', () => {
+  assert.deepEqual(parseDesign(null), { exists: false, source: null, status: null });
+});
+
+test('parseDesign şablon cümlesi içeren metin → yok', () => {
+  assert.deepEqual(parseDesign(TEMPLATE), { exists: false, source: null, status: null });
+});
+
+test('parseDesign kaynak ve durumu okur', () => {
+  assert.deepEqual(parseDesign('# Tasarım\n\nKaynak: Yeni tasarım\nDurum: Taslak\n'), {
+    exists: true,
+    source: 'Yeni tasarım',
+    status: 'Taslak',
+  });
+});
+
+test('CRLF: parseDesign durumu ve readDesignApproval değeri okunur', () => {
+  const md = 'Durum: Onaylandı\r\nTasarım onayı: Bekliyor\r\n';
+  assert.equal(parseDesign(md).status, 'Onaylandı');
+  assert.equal(readDesignApproval(md), 'Bekliyor');
+});
+
+test('setDesignApproval CRLF belgede CRLF korur, satırı Durum altına ekler', () => {
+  const out = setDesignApproval('# CR\r\n\r\nDurum: Taslak\r\n\r\n## 1', 'Bekliyor');
+  assert.ok(out.includes('Durum: Taslak\r\nTasarım onayı: Bekliyor\r\n'), out);
+  assert.equal(/(?<!\r)\n/.test(out), false, 'tek başına \\n kalmamalı');
+});
+
+test('setDesignApproval var olan satırı değiştirir, satır çoğaltmaz', () => {
+  const out = setDesignApproval('Durum: Taslak\nTasarım onayı: Gerekmiyor\n\n## 1\n', 'Bekliyor');
+  assert.ok(out.includes('Tasarım onayı: Bekliyor\n'), out);
+  assert.equal(out.includes('Gerekmiyor'), false);
+  assert.equal(out.match(/^Tasarım onayı:/gm).length, 1);
+});
+
+test('setDesignApproval Onaylayan/Tarih satırlarından sonra ekler', () => {
+  const md = 'Durum: Onaylandı\nOnaylayan: Ali\nTarih: 2026-01-01\n\n## 1\n';
+  const out = setDesignApproval(md, 'Onaylandı');
+  assert.ok(out.includes('Tarih: 2026-01-01\nTasarım onayı: Onaylandı\n'), out);
+});
+
+test('setDesignApproval Durum satırı yoksa hata fırlatır', () => {
+  assert.throws(() => setDesignApproval('# CR\n\n## 1\n', 'Bekliyor'), /Durum/);
+});
+
+test('readDesignApproval satır yoksa veya değer tanınmıyorsa Gerekmiyor', () => {
+  assert.equal(readDesignApproval('Durum: Taslak\n'), 'Gerekmiyor');
+  assert.equal(readDesignApproval('Tasarım onayı: Belki\n'), 'Gerekmiyor');
+});
+
+test('clearApproval Onaylayan/Tarih satırlarını siler, diğerleri kalır', () => {
+  const md = 'Durum: Onaylandı\nOnaylayan: Ali\nTarih: 2026-01-01\nKaynak: Yeni tasarım\n';
+  assert.equal(clearApproval(md), 'Durum: Onaylandı\nKaynak: Yeni tasarım\n');
+  const crlf = 'Durum: Onaylandı\r\nOnaylayan: Ali\r\nTarih: 2026-01-01\r\n';
+  assert.equal(clearApproval(crlf), 'Durum: Onaylandı\r\n');
+});
+
+test('setDesignStatus setStatus gibi davranır', () => {
+  const out = setDesignStatus('Durum: Taslak\n', 'Onaylandı', { approver: 'Ali', date: '2026-01-01' });
+  assert.ok(out.includes('Durum: Onaylandı\n'));
+  assert.ok(out.includes('Onaylayan: Ali\n'));
+  assert.ok(out.includes('Tarih: 2026-01-01\n'));
+});
+
+test('readDesign dosya yok ve main yok → yok, hata yok', () => {
+  const root = makeTempRepo({ branch: 'cr/001-x' });
+  git(root, 'branch', '-D', 'main');
+  assert.deepEqual(readDesign(root), { exists: false, source: null, status: null, from: null });
+});
+
+test('readDesign main onaylı, çalışma ağacı şablon → main', () => {
+  const root = makeTempRepo();
+  writeDesign(root, APPROVED);
+  commitAll(root, 'onaylı tasarım');
+  git(root, 'checkout', '-b', 'cr/001-x');
+  writeDesign(root, TEMPLATE);
+  const d = readDesign(root);
+  assert.equal(d.from, 'main');
+  assert.equal(d.status, 'Onaylandı');
+  assert.equal(d.exists, true);
+  assert.equal(d.source, 'Yeni tasarım');
+});
+
+test('readDesign çalışma ağacında onaylı → worktree', () => {
+  const root = makeTempRepo();
+  writeDesign(root, APPROVED);
+  const d = readDesign(root);
+  assert.equal(d.from, 'worktree');
+  assert.equal(d.status, 'Onaylandı');
+  assert.equal(d.exists, true);
+});
+
+test('readDesign ikisi de taslak → çalışma ağacı sonucu', () => {
+  const root = makeTempRepo();
+  writeDesign(root, DRAFT);
+  commitAll(root, 'taslak tasarım');
+  git(root, 'checkout', '-b', 'cr/001-x');
+  writeDesign(root, DRAFT);
+  const d = readDesign(root);
+  assert.equal(d.from, 'worktree');
+  assert.equal(d.status, 'Taslak');
+  assert.equal(d.exists, true);
+});
+
+test('frontendCode izlenen dosya varsa true', () => {
+  const root = makeTempRepo();
+  fs.mkdirSync(path.join(root, 'web'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'web', 'index.html'), '<h1>deneme</h1>\n');
+  commitAll(root, 'ön yüz');
+  assert.equal(frontendCode(root, ['web/']), true);
+});
+
+test('frontendCode yalnız izlenmeyen dosya varsa false', () => {
+  const root = makeTempRepo();
+  fs.mkdirSync(path.join(root, 'web'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'web', 'index.html'), '<h1>deneme</h1>\n');
+  assert.equal(frontendCode(root, ['web/']), false);
+});
+
+test('frontendCode boş liste → false', () => {
+  assert.equal(frontendCode(makeTempRepo(), []), false);
+});
