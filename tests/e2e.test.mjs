@@ -64,6 +64,12 @@ test('uçtan uca: init -> CR -> onay -> commit -> ac-check -> merge', () => {
   assert.equal(git(root, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'main');
   assert.ok(fs.existsSync(path.join(root, '.sdlc', 'config.json')));
 
+  // yeni projede ilk analiz BRD'dir; mevcut sistem gibi davranmak için baseline doldurulur
+  assert.match(sdlc(root, 'new-cr', '--title', 'Deneme').stderr, /henüz iş analizi yok/);
+  write(root, 'docs/analysis/baseline/00-sistem-ozeti.md', '# Sistem Özeti\n\nMevcut sistem.\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-m', 'baseline');
+
   // yeni CR
   const nc = sdlc(root, 'new-cr', '--title', 'Deneme');
   assert.equal(nc.code, 0, nc.stderr);
@@ -108,7 +114,7 @@ test('uçtan uca: init -> CR -> onay -> commit -> ac-check -> merge', () => {
   // ac-check
   const ac = sdlc(root, 'ac-check');
   assert.equal(ac.code, 0, ac.stderr);
-  assert.deepEqual(JSON.parse(ac.stdout), { required: ['AC-001-01'], missing: [] });
+  assert.deepEqual(JSON.parse(ac.stdout), { kind: 'cr', required: ['AC-001-01'], missing: [] });
 
   // commit ve merge
   git(root, 'add', '-A');
@@ -116,6 +122,6 @@ test('uçtan uca: init -> CR -> onay -> commit -> ac-check -> merge', () => {
   const m1 = sdlc(root, 'merge');
   assert.equal(m1.code, 0, m1.stderr);
   assert.equal(git(root, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'main');
-  assert.match(git(root, 'log', '-1', '--format=%s'), /^Merge branch 'cr\/001-deneme'/);
+  assert.match(git(root, 'log', '-1', '--format=%s'), /^Merge branch 'cr\/001-deneme' \(CR-001\)/);
   assert.ok(fs.existsSync(path.join(root, 'src', 'a.js')));
 });

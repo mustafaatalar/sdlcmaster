@@ -21,7 +21,7 @@ test('main üzerinde kod dosyası -> 2', () => {
   const root = makeTempRepo();
   const r = edit(root, path.join(root, 'src', 'a.ts'));
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /Kod değişikliği için önce bir CR açılmalı \(sdlc new-cr\)\./);
+  assert.match(r.stderr, /Kod değişikliği için önce bir CR \(ya da yeni projede BRD\) açılmalı \(sdlc new-cr \/ sdlc new-brd\)\./);
 });
 
 test('main üzerinde docs dosyası -> 0', () => {

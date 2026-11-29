@@ -23,14 +23,14 @@ function buildContext() {
   } catch (e) {
     projectNote = `(ayar dosyası okunamadı: ${e.message})`;
   }
-  const { branch, number, status } = crState(root);
-  const crLine = number === null ? 'Aktif CR yok' : `Aktif CR: CR-${number} — durum: ${status ?? 'bilinmiyor'}`;
+  const { branch, prefix, number, status } = crState(root);
+  const crLine = number === null ? 'Aktif iş yok' : `Aktif iş: ${prefix}-${number} — durum: ${status ?? 'bilinmiyor'}`;
   const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   return [
     '[sdlc] Bu proje SDLC sürecine tabi.',
     `Proje: ${projectNote}   Branch: ${branch ?? '(yok)'}`,
     crLine,
-    "Kurallar: kod değişikliği yalnız onaylı bir CR branch'inde; testler geçmeden commit/push yok; main'e birleştirme yalnız `sdlc merge` ile.",
+    "Kurallar: kod değişikliği yalnız onaylı bir CR veya BRD branch'inde; testler geçmeden commit/push yok; main'e birleştirme yalnız `sdlc merge` ile.",
     `SDLC aracı: node "${path.join(pluginRoot, 'bin', 'sdlc.mjs')}"`,
   ].join('\n') + '\n';
 }

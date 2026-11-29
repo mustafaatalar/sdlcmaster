@@ -58,6 +58,8 @@ test('checkAcCoverage: ikili dosya atlanır, dosya yolu doğrudan taranır, olma
 function crProject(testBody) {
   const dir = makeTempRepo();
   initProject(dir, { name: 'deneme', testCommand: 'node -e ""' });
+  // Mevcut sistem: baseline doldurulmuş, new-cr açılabilir.
+  fs.writeFileSync(path.join(dir, 'docs', 'analysis', 'baseline', '00-sistem-ozeti.md'), '# Sistem Özeti\n\nMevcut sistem.\n');
   git(dir, 'add', '-A');
   git(dir, 'commit', '-m', 'şablonlar');
   const r = sdlc(dir, 'new-cr', '--title', 'Deneme');
@@ -75,7 +77,7 @@ test('ac-check CLI: tüm AC testte varsa exit 0', () => {
   assert.ok(testPaths.includes('tests'), 'varsayılan testPaths tests içermeli');
   const r = sdlc(dir, 'ac-check');
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(JSON.parse(r.stdout), { required: [`AC-${number}-01`, `AC-${number}-02`], missing: [] });
+  assert.deepEqual(JSON.parse(r.stdout), { kind: 'cr', required: [`AC-${number}-01`, `AC-${number}-02`], missing: [] });
 });
 
 test('ac-check CLI: eksik AC varsa exit 1 ve tam stderr', () => {

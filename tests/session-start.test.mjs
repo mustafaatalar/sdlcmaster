@@ -15,17 +15,17 @@ test('onaylı CR branch\'inde CR, durum ve CLI yolu yazılır', () => {
   fs.writeFileSync(path.join(dir, 'CR-002-a.md'), '# CR-002\n\nDurum: Onaylandı\n');
   const r = start(root);
   assert.equal(r.code, 0);
-  assert.match(r.stdout, /CR-002/);
+  assert.match(r.stdout, /Aktif iş: CR-002 — durum: Onaylandı/);
   assert.match(r.stdout, /Onaylandı/);
   assert.match(r.stdout, /Proje: deneme/);
   assert.match(r.stdout, /Branch: cr\/002-a/);
   assert.ok(r.stdout.includes(`node "${path.resolve('bin', 'sdlc.mjs')}"`));
 });
 
-test('main üzerinde aktif CR yok', () => {
+test('main üzerinde aktif iş yok', () => {
   const r = start(makeTempRepo());
   assert.equal(r.code, 0);
-  assert.match(r.stdout, /Aktif CR yok/);
+  assert.match(r.stdout, /Aktif iş yok/);
   assert.match(r.stdout, /bin[\\/]sdlc\.mjs/);
 });
 

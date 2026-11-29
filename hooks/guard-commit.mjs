@@ -30,7 +30,7 @@ if (ops.length === 0) process.exit(0);
 
 const baseCwd = fromGitBashPath(input.cwd || process.cwd());
 const PUSH_MAIN_MSG = "main'e doğrudan push yapılamaz; birleştirme 'sdlc merge' ile yapılır.";
-const MAIN_MSG = "main branch'ine doğrudan commit/merge yapılamaz. Değişiklikler cr/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur.";
+const MAIN_MSG = "main branch'ine doğrudan commit/merge yapılamaz. Değişiklikler cr/ veya brd/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur.";
 
 const configs = new Map();
 const testResults = new Map();
@@ -86,7 +86,7 @@ function sdlcRootsFor(op) {
 
 const MAIN_LIKE = { branch: 'main', ref: null };
 
-// Zincirdeki checkout/switch sonrası etkin branch: { branch, ref } (ref: CR dokümanının okunacağı ref;
+// Zincirdeki checkout/switch sonrası etkin branch: { branch, ref } (ref: CR/BRD dokümanının okunacağı ref;
 // null ise çalışma ağacı). Branch değişimi değilse (dosya geri yükleme) undefined. Çözülemeyen hedef
 // (`-`, değişken, commit/etiket, ayrık HEAD) güvenlik için main sayılır.
 function resolveSwitch(root, op) {

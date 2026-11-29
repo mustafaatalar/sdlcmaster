@@ -18,6 +18,10 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-commit.mjs\"",
             "timeout": 600
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/guard-remote.mjs\""
           }
         ]
       },

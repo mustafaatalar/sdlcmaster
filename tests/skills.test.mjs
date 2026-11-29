@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SKILLS = ['sdlc', 'cr-analysis', 'baseline-analysis', 'project-feedback', 'project-init'];
+const SKILLS = ['sdlc', 'brd-analysis', 'cr-analysis', 'baseline-analysis', 'project-feedback', 'project-init'];
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const skill = (name) => read(`skills/${name}/SKILL.md`);
 
@@ -63,7 +63,7 @@ test('cr-analysis: approve, INDEX.md ve baseline geçer; onay açık olmalı', (
 
 test('sdlc: superpowers:writing-plans ve diğer skill yönlendirmeleri geçer', () => {
   const md = skill('sdlc');
-  for (const s of ['superpowers:writing-plans', 'project-init', 'baseline-analysis', 'cr-analysis', 'status', 'merge', 'ac-check']) {
+  for (const s of ['superpowers:writing-plans', 'project-init', 'baseline-analysis', 'brd-analysis', 'new-brd', 'cr-analysis', 'status', 'merge', 'ac-check', 'Aktif iş']) {
     assert.ok(md.includes(s), `sdlc "${s}" içermeli`);
   }
   const desc = frontmatter(md).description;
@@ -72,14 +72,21 @@ test('sdlc: superpowers:writing-plans ve diğer skill yönlendirmeleri geçer', 
 
 test('akış boşlukları: durum yönlendirmesi, push, onay koruması', () => {
   const sdlcMd = skill('sdlc');
-  for (const s of ['`Geliştirmede`', '`Önizlemede`', 'docs/superpowers/plans', 'git push -u origin <branch>', 'Aynı oturumda tekrar sorma']) {
+  for (const s of ['`Geliştirmede`', '`Önizlemede`', 'docs/superpowers/plans', 'git push -u origin <branch>', '`_SABLON.md` hariç']) {
     assert.ok(sdlcMd.includes(s), `sdlc "${s}" içermeli`);
   }
+  // Baseline reddedilirse çıkmaz sokak olmamalı: bir sonraki istekte yeniden önerilir.
+  assert.ok(!sdlcMd.includes('Aynı oturumda tekrar sorma'), 'sdlc baseline sorusunu bastırmamalı');
+  const base = skill('baseline-analysis');
+  assert.ok(!base.includes('Kullanıcı istemezse dur.'), 'baseline-analysis reddedilince yalnızca durmamalı');
+  for (const s of ['bu doküman yazıldıktan sonra', 'bir sonraki istekte']) assert.ok(base.includes(s), `baseline-analysis "${s}" içermeli`);
   const cr = skill('cr-analysis');
   assert.ok(cr.indexOf('sdlc.mjs" status') !== -1 && cr.indexOf('sdlc.mjs" status') < cr.indexOf('sdlc.mjs" approve'), 'cr-analysis approve öncesi status kontrol etmeli');
   assert.ok(cr.includes('git stash'));
-  // Her iki skill'de aynı sıra: approve → set-status Geliştirmede → writing-plans
-  for (const md of [sdlcMd, cr]) {
+  const brd = skill('brd-analysis');
+  assert.ok(brd.indexOf('sdlc.mjs" status') !== -1 && brd.indexOf('sdlc.mjs" status') < brd.indexOf('sdlc.mjs" approve'), 'brd-analysis approve öncesi status kontrol etmeli');
+  // Üç skill'de aynı sıra: approve → set-status Geliştirmede → writing-plans
+  for (const md of [sdlcMd, cr, brd]) {
     const i = md.indexOf('set-status --status Geliştirmede');
     assert.ok(i !== -1 && i < md.indexOf('superpowers:writing-plans', i), 'set-status writing-plans\'ten önce gelmeli');
   }
@@ -104,7 +111,8 @@ test('skill\'lerde anılan her sdlc.mjs alt komutu ve bayrağı CLI\'de var', ()
       seen++;
       assert.ok(commands.has(m[1]), `${name}: bilinmeyen alt komut "${m[1]}"`);
       for (const f of m[2].matchAll(/--([a-z][a-z-]*)/g)) {
-        assert.ok(commands.get(m[1]).includes(`strOpt(opts, '${f[1]}')`), `${name}: "${m[1]}" için bilinmeyen bayrak --${f[1]}`);
+        const body = commands.get(m[1]);
+        assert.ok(body.includes(`strOpt(opts, '${f[1]}')`) || body.includes(`flagOpt(opts, '${f[1]}')`), `${name}: "${m[1]}" için bilinmeyen bayrak --${f[1]}`);
       }
     }
   }
@@ -112,10 +120,10 @@ test('skill\'lerde anılan her sdlc.mjs alt komutu ve bayrağı CLI\'de var', ()
 });
 
 test('skill\'lerde alıntılanan hook mesajları hook kaynaklarında birebir var', () => {
-  const hooks = ['hooks/guard-commit.mjs', 'hooks/guard-edit.mjs', 'hooks/session-start.mjs', 'lib/cr.mjs'].map(read).join('\n');
+  const hooks = ['hooks/guard-commit.mjs', 'hooks/guard-edit.mjs', 'hooks/guard-remote.mjs', 'hooks/session-start.mjs', 'lib/cr.mjs'].map(read).join('\n');
   for (const name of SKILLS) {
     for (const m of skill(name).matchAll(/^> "(.+)"$/gm)) {
-      const fixed = m[1].split('<NNN>');
+      const fixed = m[1].split(/<NNN>|<PREFIX>/);
       for (const part of fixed) assert.ok(hooks.includes(part), `${name}: hook mesajı bulunamadı: ${part}`);
     }
   }
@@ -129,4 +137,47 @@ test('cr-analysis: Onaylandı durumunda onay geliştirmeye geçirir; INDEX modü
   assert.ok(md.includes('Etkilenen modüller'));
   const sdlcMd = skill('sdlc');
   assert.ok(sdlcMd.includes('Çakışma var') && sdlcMd.includes('git merge main'));
+});
+
+test('brd-analysis: yeni ürünün ilk analizi; açık onay, kabul kriterleri, sonrası baseline', () => {
+  const md = skill('brd-analysis');
+  for (const s of ['new-brd', 'approve', 'INDEX.md', 'Etkilenen modüller', 'superpowers:writing-plans', 'onaylıyorum', '"Tamam"', 'AC-<NNN>-<NN>', 'Given', 'When', 'Then', 'project-feedback', 'baseline-analysis', "BRD'den türet", 'tek soru', 'git push -u origin <branch>']) {
+    assert.ok(md.includes(s), `brd-analysis "${s}" içermeli`);
+  }
+  for (let i = 1; i <= 12; i++) assert.match(md, new RegExp(`\\b${i}\\. [A-ZÇĞİÖŞÜ]`), `brd-analysis ${i}. bölümü anmalı`);
+  const onay = md.slice(md.indexOf('## Onay'), md.indexOf('## Geliştirmeye geçiş'));
+  assert.match(onay, /`Onaylandı` ise[^`]*"Geliştirmeye geçiş"/);
+  assert.match(onay, /`Geliştirmede` veya `Önizlemede` ise[\s\S]*birleştirme adımına/);
+});
+
+test('sdlc: iş yokken proje durumuna göre BRD, baseline veya CR; brd/ rotaları CR ile aynı', () => {
+  const md = skill('sdlc');
+  for (const s of ['`cr.kind`', 'brd/', 'brd-analysis', 'baseline-analysis', 'cr-analysis']) assert.ok(md.includes(s), `sdlc "${s}" içermeli`);
+  assert.doesNotMatch(md, /İlk analiz \(CR-001\)/, 'eski şablon cümlesine bağlı kalmamalı');
+  assert.doesNotMatch(md, /Aktif CR/);
+});
+
+test('cr-analysis okuma sırası INDEX → BRD → baseline → CR\'lar; iş analizi yoksa sdlc\'ye döner', () => {
+  const md = skill('cr-analysis');
+  const order = ['docs/analysis/INDEX.md', 'docs/analysis/brd/', 'docs/analysis/baseline/', 'docs/analysis/cr/', 'docs/sdlc/lessons.md'].map((s) => md.indexOf(s));
+  assert.ok(order.every((i, k) => i !== -1 && (k === 0 || order[k - 1] < i)), `okuma sırası yanlış: ${order}`);
+  assert.ok(md.includes('henüz iş analizi yok'));
+});
+
+test('baseline-analysis BRD\'den türet modu; project-init sonraki adımı söyler', () => {
+  const bl = skill('baseline-analysis');
+  assert.ok(bl.includes("BRD'den türet") && bl.includes('docs/analysis/brd/'));
+  assert.ok(bl.includes('sdlc.mjs" new-cr --baseline'), 'mevcut koddan modu new-cr --baseline kullanmalı');
+  const init = skill('project-init');
+  assert.ok(init.includes('brd-analysis') && init.includes('baseline-analysis'));
+  assert.doesNotMatch(init, /ilk analiz CR-001/i);
+});
+
+test('deploy reddi her durumda geçerli üst düzey koruma kuralıdır; uzak bağlantı engeli alıntılanır', () => {
+  const md = skill('sdlc');
+  const guard = md.slice(md.indexOf('## Koruma kuralları'));
+  for (const s of ['Deploy henüz kurulu değil', 'her durumda', 'ssh', 'scp', 'rsync', 'DOCKER_HOST', 'docker context', 'git push', 'ftp', 'curl', 'bulut']) {
+    assert.ok(guard.includes(s), `Koruma kuralları "${s}" içermeli`);
+  }
+  assert.ok(guard.includes('> "Bu projede sunucuya elle bağlanılmaz.'), 'guard-remote mesajı alıntılanmalı');
 });

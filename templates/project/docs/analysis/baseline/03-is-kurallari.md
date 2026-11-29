@@ -1,3 +1,3 @@
 # İş Kuralları
 
-Kodun içine gömülü iş kuralları (ör. hesaplamalar, yetki kuralları). İlk analiz (CR-001) sırasında doldurulur.
+Kodun içine gömülü iş kuralları (ör. hesaplamalar, yetki kuralları). Bu dosya henüz doldurulmadı; ilk iş analizinden (BRD) ya da mevcut koddan doldurulur.

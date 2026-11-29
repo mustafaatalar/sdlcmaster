@@ -30,7 +30,10 @@ test('üç kayıt doğru eşleştirici ve dosyalarla var', () => {
   const bash = pre.find((e) => e.matcher === 'Bash');
   const edit = pre.find((e) => e.matcher === 'Write|Edit|MultiEdit|NotebookEdit');
   assert.ok(bash && edit);
-  assert.deepEqual(commandsOf(bash), ['node "${CLAUDE_PLUGIN_ROOT}/hooks/guard-commit.mjs"']);
+  assert.deepEqual(commandsOf(bash), [
+    'node "${CLAUDE_PLUGIN_ROOT}/hooks/guard-commit.mjs"',
+    'node "${CLAUDE_PLUGIN_ROOT}/hooks/guard-remote.mjs"',
+  ]);
   assert.deepEqual(commandsOf(edit), ['node "${CLAUDE_PLUGIN_ROOT}/hooks/guard-edit.mjs"']);
 });
 

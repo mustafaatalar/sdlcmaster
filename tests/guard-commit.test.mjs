@@ -43,7 +43,7 @@ test('SDLC repoda main commit/merge -> 2, push -> 0', () => {
   const root = makeTempRepo();
   const r = bash(root, 'git commit -m x');
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /main branch'ine doğrudan commit\/merge yapılamaz\. Değişiklikler cr\/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur\./);
+  assert.match(r.stderr, /main branch'ine doğrudan commit\/merge yapılamaz\. Değişiklikler cr\/ veya brd\/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur\./);
   assert.equal(bash(root, 'git merge x').code, 2);
   assert.equal(bash(root, 'git push').code, 0);
 });
@@ -258,7 +258,7 @@ test('onay kapısı: CR dışı branch veya dokümansız CR branch\'inde kod com
   write(root, 'src/a.js');
   const r = bash(root, 'git add -A && git commit -m x');
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /Kod değişikliği için önce bir CR açılmalı \(sdlc new-cr\)\./);
+  assert.match(r.stderr, /Kod değişikliği için önce bir CR \(ya da yeni projede BRD\) açılmalı \(sdlc new-cr \/ sdlc new-brd\)\./);
   write(root, 'docs/a.md');
   fs.rmSync(path.join(root, 'src'), { recursive: true });
   assert.equal(bash(root, 'git add -A && git commit -m x').code, 0);
@@ -291,7 +291,7 @@ test('zincirde başka CR branch\'ine geçiş: o branch\'in dokümanı okunur', (
   git(root, 'checkout', '-q', 'cr/001-a');
   write(root, 'src/a.js');
   assert.match(bash(root, 'git checkout cr/002-b && git add -A && git commit -m x').stderr, /CR-002 analizi henüz onaylanmadı/);
-  assert.match(bash(root, 'git checkout -b ozellik/y && git add -A && git commit -m x').stderr, /önce bir CR açılmalı/);
+  assert.match(bash(root, 'git checkout -b ozellik/y && git add -A && git commit -m x').stderr, /önce bir CR \(ya da yeni projede BRD\) açılmalı/);
 });
 
 test('main hedefli push -> 2; düz push ve CR push -> 0', () => {
