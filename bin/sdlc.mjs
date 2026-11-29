@@ -502,7 +502,175 @@ async function streamDeploy(root, deployCfg, args) {
 // Uzak çıktının son JSON satırı hariç metni + ssh stderr.
 const remoteOutput = (r) => [...(r.result ? r.lines.slice(0, -1) : r.lines), r.stderr.trimEnd()].filter(Boolean).join('\n');
 
-async function cmdDeploy(_args, cwd) {
+// Doğrulanan sürümü onaylar (sunucuda confirm) ve CR/BRD durumlarını Canlıda (dev) yapıp commit + push eder.
+// skipStatuses: durumlar güncellenemiyorsa nedeni (confirm yine de yapılır). → { live, statusesUpdated }
+async function confirmAndMarkLive(root, deploy, project, { url, release, skipStatuses = null }) {
+  // confirm: sunucuda sürüm doğrulandı olarak işaretlenir; olmazsa deploy ve testler başarılı ama sürüm doğrulanmadı.
+  let confirmError = null;
+  try {
+    const confirmed = await runRemote(deploy, ['confirm', project]);
+    if (!confirmed.result?.ok) {
+      confirmError = confirmed.result?.message
+        ?? (confirmed.dropped ? 'sunucu bağlantısı koptu' : tail40(remoteOutput(confirmed)) || 'sunucudan sonuç alınamadı');
+    }
+  } catch (e) {
+    if (!(e instanceof RemoteError)) throw e;
+    confirmError = e.message;
+  }
+  if (confirmError !== null) {
+    fail(`Deploy ve kabul testleri başarılı (${url}), ancak sunucuda sürüm onaylanamadı: ${confirmError}\nSürüm doğrulanmadı olarak kaldı; iş kalemlerinin durumu değiştirilmedi. ${UNVERIFIED_HINT}`);
+  }
+  if (skipStatuses !== null) return { live: [], statusesUpdated: false, note: skipStatuses };
+
+  // Buradan sonra deploy tamamlanmış ve canlıdadır; durum güncellemesindeki hata bunu söyleyerek raporlanır.
+  let live = [];
+  try {
+    live = markLive(root, today());
+    if (live.length) {
+      git(root, 'add', '--', 'docs/analysis');
+      git(root, 'commit', '-m', `docs: ${live.join(', ')} ${LIVE_STATUS.toLocaleLowerCase('tr')}`);
+      const push = gitRun(root, ['push', 'origin', 'main']);
+      if (!push.ok) fail(`${live.join(', ')} durumu main'de commit edildi ancak uzak depoya gönderilemedi (git push başarısız): ${push.err}`);
+    }
+  } catch (e) {
+    fail(`Deploy başarılı ve canlıda (${url}, sürüm ${release}); ancak iş kalemlerinin durumu güncellenemedi: ${e.message}`);
+  }
+  return { live, statusesUpdated: true };
+}
+
+// --- Deploy işlemleri (durum, doğrulama, elle geri alma, yedek bilgisi) ve sunucu/gizli değer komutları ---
+
+const DEPLOY_OPS = ['status', 'verify', 'rollback', 'backup-info'];
+
+function deployOp(opts) {
+  const ops = DEPLOY_OPS.filter((o) => opts[o] !== undefined);
+  if (ops.length > 1) fail(`Aynı anda yalnız bir işlem verilebilir: ${ops.map((o) => `--${o}`).join(', ')}.`);
+  if (opts['with-db'] !== undefined && ops[0] !== 'rollback') fail("--with-db yalnız '--rollback' ile kullanılır.");
+  return ops[0] ?? null;
+}
+
+// Projeyi, sunucu ayarını ve (betik sürümü denetlenmiş) uzak bağlantıyı hazırlar.
+async function remoteContext(cwd) {
+  const root = requireProject(cwd);
+  const config = loadConfig(root);
+  if (!config.deploy.host) fail('Bu projede sunucu tanımlı değil (.sdlc/config.json → deploy.host).');
+  await ensureRemoteScript(config.deploy);
+  return { root, config, deploy: config.deploy, project: projectSlug(config) };
+}
+
+// Uzak komutu çalıştırır; başarılıysa sonucu, değilse sunucunun mesajını (ya da çıktının sonunu) hata verir.
+async function callRemote(deploy, args, opts = {}) {
+  const r = await runRemote(deploy, args, { onLine: streamProgress, ...opts });
+  if (r.result?.ok) return r.result;
+  if (r.result) fail(r.result.message ?? 'Sunucu işlemi başarısız oldu.');
+  fail(r.dropped
+    ? "Sunucu bağlantısı koptu; sonuç alınamadı. Durumu 'sdlc deploy --status' ile kontrol edin."
+    : `Sunucudan sonuç alınamadı.\n${tail40(remoteOutput(r))}`.trimEnd());
+}
+
+// Test/ortam için saniye cinsinden sağlık bekleme ayarı (SDLC_HEALTH_TIMEOUT / SDLC_HEALTH_INTERVAL).
+function healthOptions() {
+  const opts = {};
+  const t = Number(process.env.SDLC_HEALTH_TIMEOUT);
+  const i = Number(process.env.SDLC_HEALTH_INTERVAL);
+  if (process.env.SDLC_HEALTH_TIMEOUT && t >= 0) opts.timeoutMs = t * 1000;
+  if (process.env.SDLC_HEALTH_INTERVAL && i >= 0) opts.intervalMs = i * 1000;
+  return opts;
+}
+
+const ROLLBACK_DB_HINT = 'Uygulama önceki sürüme döndü ama açılmadı; veritabanı yeni şemada kalmış olabilir. Veritabanını da geri almak için: sdlc deploy --rollback --with-db';
+
+// durum satırındaki sürüm kimliği (YYYYMMDD-HHMMSS-<kısa-sha>) → yerel commit'in tam sha'sı.
+function shaOfRelease(root, release) {
+  const short = /-([0-9a-f]{7,40})$/.exec(release ?? '')?.[1];
+  if (!short) fail(`Sunucudaki sürüm kimliğinden commit okunamadı: ${release ?? '(yok)'}.`);
+  const resolve = () => gitRun(root, ['rev-parse', '--verify', '--quiet', `${short}^{commit}`]);
+  let r = resolve();
+  if (!r.ok) {
+    gitRun(root, ['fetch', '--quiet', 'origin']);
+    r = resolve();
+  }
+  if (!r.ok) fail(`Sunucudaki sürümün commit'i (${short}) yerel depoda yok. Önce 'git pull' ile güncelleyin.`);
+  return r.out;
+}
+
+async function opVerify(root, config, deploy, project) {
+  if (!config.acceptanceCommand) fail(NO_ACCEPTANCE_MSG);
+  const st = await callRemote(deploy, ['status', project]);
+  if (st.verified !== false) fail('Sunucuda doğrulanmayı bekleyen sürüm yok (mevcut sürüm zaten doğrulanmış).');
+  if (!st.url) fail('Sunucu durumunda adres (url) yok; doğrulama yapılamadı.');
+  const sha = shaOfRelease(root, st.current);
+  const verify = await verifyLive(root, { url: st.url, sha, acceptanceCommand: config.acceptanceCommand });
+  if (!verify.ok) {
+    const out = verify.output?.trim() ? `\nSon çıktı:\n${tail40(verify.output.trimEnd())}` : '';
+    fail(`${verify.message} Sürüm doğrulanmadı; geri alınmadı. ${UNVERIFIED_HINT}${out}`);
+  }
+  // Durumlar yalnız main'de, temiz ağaçta, origin varken commit + push edilebilir.
+  let skip = null;
+  const branch = currentBranch(root);
+  if (branch !== 'main') skip = `Sürüm doğrulandı ve onaylandı; ancak iş kalemlerinin durumu güncellenemedi: şu anki branch ${branch ?? '(yok)'}, durum güncellemesi yalnız main'de yapılır. main'e geçip (temiz ağaçta) yeniden deploy edildiğinde durumlar Canlıda (dev) olur.`;
+  else if (gitRun(root, ['status', '--porcelain']).out !== '') skip = 'Sürüm doğrulandı ve onaylandı; ancak çalışma dizininde kaydedilmemiş değişiklikler var, iş kalemlerinin durumu güncellenmedi. Değişiklikleri commit edip main\'den yeniden deploy edildiğinde durumlar Canlıda (dev) olur.';
+  else if (!hasOrigin(root)) skip = 'Sürüm doğrulandı ve onaylandı; ancak ortak git deposu (origin) yok, iş kalemlerinin durumu güncellenmedi.';
+  const done = await confirmAndMarkLive(root, deploy, project, { url: st.url, release: st.current, skipStatuses: skip });
+  return { verified: true, live: done.live, ...(done.statusesUpdated ? {} : { statusesUpdated: false, note: done.note }) };
+}
+
+async function opRollback(config, deploy, project, withDb) {
+  if (withDb) {
+    const r = await callRemote(deploy, ['rollback', project]);
+    return { current: r.current, dbRestored: r.dbRestored === true, backup: r.backup ?? null, backupDate: r.backupDate ?? null };
+  }
+  const r = await callRemote(deploy, ['rollback', project, '--app-only']);
+  const st = await callRemote(deploy, ['status', project]);
+  const health = r.previousHealthy === false || !st.url ? { ok: false } : await waitHealthy(`${st.url}${config.healthPath}`, healthOptions());
+  if (!health.ok) fail(ROLLBACK_DB_HINT);
+  return { current: r.current, dbRestored: false };
+}
+
+async function runDeployOp(op, opts, cwd) {
+  const { root, config, deploy, project } = await remoteContext(cwd);
+  if (op === 'status') return { ...(await callRemote(deploy, ['status', project])), project };
+  if (op === 'backup-info') return callRemote(deploy, ['backup-info', project]);
+  if (op === 'verify') return opVerify(root, config, deploy, project);
+  return opRollback(config, deploy, project, opts['with-db'] === true);
+}
+
+const subActionError = (cmd, actions) => fail(`Geçerli ${cmd} eylemleri: ${actions.join(', ')}.`);
+
+async function cmdEnv({ positional }, cwd) {
+  const [action] = positional;
+  if (action !== 'set') subActionError('env', ['set']);
+  const root = requireProject(cwd);
+  const file = path.join(root, ...SECRETS_REL.split('/'));
+  if (!fs.existsSync(file)) fail(`Gizli değerler dosyası yok: ${SECRETS_REL}`);
+  const content = fs.readFileSync(file);
+  const { deploy, project } = await remoteContext(cwd);
+  const r = await callRemote(deploy, ['env-set', project], { input: content });
+  return { keys: r.keys };
+}
+
+const SERVER_ACTIONS = { 'add-key': serverAddKey };
+
+async function serverAddKey({ positional }, cwd) {
+  const [, keyFile] = positional;
+  if (!keyFile) fail('Kullanım: sdlc server add-key <dosya> (açık anahtar dosyası, ör. ~/.ssh/id_ed25519.pub).');
+  const abs = path.resolve(cwd, keyFile);
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) fail(`Anahtar dosyası bulunamadı: ${keyFile}`);
+  const key = fs.readFileSync(abs);
+  const { deploy } = await remoteContext(cwd);
+  const r = await callRemote(deploy, ['add-key'], { input: key });
+  return { added: r.added };
+}
+
+function cmdServer(args, cwd) {
+  const action = SERVER_ACTIONS[args.positional[0]];
+  if (!action) subActionError('server', Object.keys(SERVER_ACTIONS));
+  return action(args, cwd);
+}
+
+async function cmdDeploy({ opts }, cwd) {
+  const op = deployOp(opts);
+  if (op) return runDeployOp(op, opts, cwd);
   const root = requireProject(cwd);
   const config = loadConfig(root);
   const branch = currentBranch(root);
@@ -553,35 +721,7 @@ async function cmdDeploy(_args, cwd) {
     fail(rollbackReport(verify, rb));
   }
 
-  // confirm: sunucuda sürüm doğrulandı olarak işaretlenir; olmazsa deploy ve testler başarılı ama sürüm doğrulanmadı.
-  let confirmError = null;
-  try {
-    const confirmed = await runRemote(deploy, ['confirm', project]);
-    if (!confirmed.result?.ok) {
-      confirmError = confirmed.result?.message
-        ?? (confirmed.dropped ? 'sunucu bağlantısı koptu' : tail40(remoteOutput(confirmed)) || 'sunucudan sonuç alınamadı');
-    }
-  } catch (e) {
-    if (!(e instanceof RemoteError)) throw e;
-    confirmError = e.message;
-  }
-  if (confirmError !== null) {
-    fail(`Deploy ve kabul testleri başarılı (${url}), ancak sunucuda sürüm onaylanamadı: ${confirmError}\nSürüm doğrulanmadı olarak kaldı; iş kalemlerinin durumu değiştirilmedi. ${UNVERIFIED_HINT}`);
-  }
-
-  // Buradan sonra deploy tamamlanmış ve canlıdadır; durum güncellemesindeki hata bunu söyleyerek raporlanır.
-  let live = [];
-  try {
-    live = markLive(root, today());
-    if (live.length) {
-      git(root, 'add', '--', 'docs/analysis');
-      git(root, 'commit', '-m', `docs: ${live.join(', ')} ${LIVE_STATUS.toLocaleLowerCase('tr')}`);
-      const push = gitRun(root, ['push', 'origin', 'main']);
-      if (!push.ok) fail(`${live.join(', ')} durumu main'de commit edildi ancak uzak depoya gönderilemedi (git push başarısız): ${push.err}`);
-    }
-  } catch (e) {
-    fail(`Deploy başarılı ve canlıda (${url}, sürüm ${remote.result.release ?? release}); ancak iş kalemlerinin durumu güncellenemedi: ${e.message}`);
-  }
+  const { live } = await confirmAndMarkLive(root, deploy, project, { url, release: remote.result.release ?? release });
   const r = remote.result;
   return { url, release: r.release ?? release, sha, https: r.https === true, dns: r.dns ?? null, cert: r.cert ?? null, tests: 'passed', live, rolledBack: false };
 }
@@ -599,6 +739,8 @@ export const COMMANDS = {
   'docker-check': cmdDockerCheck,
   preview: cmdPreview,
   deploy: cmdDeploy,
+  env: cmdEnv,
+  server: cmdServer,
 };
 
 // Senkron işleyici için sayı, async işleyici için Promise<sayı> döner.
