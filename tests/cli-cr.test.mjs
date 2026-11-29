@@ -136,12 +136,14 @@ test('approve: Taslak olmayan CR yeniden onaylanamaz, doküman değişmez', () =
 
 test('status: CR branch ve main', () => {
   const dir = project();
-  assert.deepEqual(json(sdlc(dir, 'status')), { project: 'deneme', branch: 'main', cr: null });
+  const noDesign = { exists: false, source: null, status: null, from: null };
+  assert.deepEqual(json(sdlc(dir, 'status')), { project: 'deneme', branch: 'main', cr: null, design: noDesign });
   json(sdlc(dir, 'new-cr', '--title', 'Durum'));
   assert.deepEqual(json(sdlc(dir, 'status')), {
     project: 'deneme',
     branch: 'cr/001-durum',
     cr: { kind: 'cr', prefix: 'CR', number: '001', docPath: 'docs/analysis/cr/CR-001-durum.md', status: 'Taslak' },
+    design: noDesign,
   });
 });
 

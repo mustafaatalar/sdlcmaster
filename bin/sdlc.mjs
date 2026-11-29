@@ -22,10 +22,21 @@ import {
   writeIndexRow,
 } from '../lib/analysis.mjs';
 import { branchNames, currentBranch, gitRun, gitSpawn, unpushedFiles, userName } from '../lib/git.mjs';
-import { loadConfig, projectSlug } from '../lib/config.mjs';
+import { loadConfig, projectSlug, validateFrontendPaths } from '../lib/config.mjs';
 import { sdlcRootOf, toplevelOf } from '../lib/project.mjs';
 import { runCommand } from '../lib/run.mjs';
 import { appendLesson } from '../lib/lessons.mjs';
+import {
+  DESIGN_REL,
+  RULES_REL,
+  clearApproval,
+  frontendCode,
+  parseDesign,
+  readDesign,
+  readDesignApproval,
+  setDesignApproval,
+  setDesignStatus,
+} from '../lib/design.mjs';
 import { approvalError, crState } from '../lib/cr.mjs';
 import { DockerError, checkCompose, composeConfig, composeFile, composeRun, hasDb } from '../lib/docker.mjs';
 import { waitHealthy } from '../lib/health.mjs';
@@ -300,6 +311,7 @@ function cmdStatus(_args, cwd) {
       docPath: rel(root, cr.docPath),
       status: cr.status,
     },
+    design: readDesign(root),
   };
 }
 
@@ -390,6 +402,113 @@ function cmdLesson({ opts }, cwd) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, appendLesson(md, { date, who, context, rule }));
   return { path: LESSONS_REL, date, who };
+}
+
+const RULES_TEMPLATE = path.join(PLUGIN_TEMPLATES, ...RULES_REL.split('/'));
+
+// --- UI/UX tasarım komutları ---
+
+function designStatus(root) {
+  const { frontendPaths } = loadConfig(root);
+  const { cr } = currentCr(root);
+  const designApproval = cr?.kind === 'cr' ? readDesignApproval(fs.readFileSync(cr.docPath, 'utf8')) : null;
+  return {
+    frontendPaths,
+    frontendCode: frontendCode(root, frontendPaths),
+    design: readDesign(root),
+    cr: cr && { kind: cr.kind, number: cr.number, designApproval },
+  };
+}
+
+function cmdDesignStatus(_args, cwd) {
+  return designStatus(requireProject(cwd));
+}
+
+function cmdDesignPaths({ opts }, cwd) {
+  const root = requireProject(cwd);
+  requireCr(root, 'Ön yüz yolları yalnız bir CR veya BRD branch\'inde değiştirilebilir.');
+  if (typeof opts.set !== 'string') fail('--set zorunlu. Örnek: sdlc design-paths --set "web/,app/ui/"');
+  const frontendPaths = opts.set.split(',').map((s) => s.trim()).filter((s) => s !== '');
+  try {
+    validateFrontendPaths(frontendPaths);
+  } catch (e) {
+    fail(e.message);
+  }
+  const file = path.join(root, '.sdlc', 'config.json');
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (e) {
+    fail(`.sdlc/config.json okunamadı veya geçerli JSON değil: ${e.message}`);
+  }
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) fail('.sdlc/config.json bir JSON nesnesi olmalı.');
+  raw.frontendPaths = frontendPaths;
+  fs.writeFileSync(file, JSON.stringify(raw, null, 2) + '\n');
+  return { frontendPaths };
+}
+
+function cmdDesignRequired(_args, cwd) {
+  const root = requireProject(cwd);
+  const { cr } = currentCr(root);
+  if (!cr || cr.kind !== 'cr') fail("Örnek sayfa onayı yalnız bir CR'da istenebilir.");
+  const md = fs.readFileSync(cr.docPath, 'utf8');
+  if (readDesignApproval(md) === 'Onaylandı') fail("Bu CR'ın örnek sayfası zaten onaylı.");
+  fs.writeFileSync(cr.docPath, setDesignApproval(md, 'Bekliyor'));
+  return { number: cr.number, designApproval: 'Bekliyor' };
+}
+
+function cmdDesignApprove(_args, cwd) {
+  const root = requireProject(cwd);
+  const approver = userName(root);
+  if (!approver) fail('git user.name ayarlı değil. Önce: git config user.name "Adınız"');
+  const date = today();
+  const approved = [];
+
+  const designFile = path.join(root, ...DESIGN_REL.split('/'));
+  const designMd = fs.existsSync(designFile) ? fs.readFileSync(designFile, 'utf8') : null;
+  const design = parseDesign(designMd);
+  if (design.exists && design.status === 'Taslak') {
+    fs.writeFileSync(designFile, setDesignStatus(designMd, 'Onaylandı', { approver, date }));
+    approved.push('design');
+  }
+
+  const { cr } = currentCr(root);
+  if (cr && cr.kind === 'cr') {
+    const md = fs.readFileSync(cr.docPath, 'utf8');
+    if (readDesignApproval(md) === 'Bekliyor') {
+      fs.writeFileSync(cr.docPath, setDesignApproval(md, 'Onaylandı'));
+      approved.push('cr');
+    }
+  }
+
+  if (approved.length === 0) fail('Onay bekleyen bir tasarım yok.');
+  return { approved, approver, date };
+}
+
+function cmdDesignReopen(_args, cwd) {
+  const root = requireProject(cwd);
+  const file = path.join(root, ...DESIGN_REL.split('/'));
+  const md = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+  if (!parseDesign(md).exists) fail('Yeniden açılacak bir tasarım yok.');
+  fs.writeFileSync(file, clearApproval(setDesignStatus(md, 'Taslak')));
+  return { status: 'Taslak' };
+}
+
+function cmdDesignRule({ opts }, cwd) {
+  const root = requireProject(cwd);
+  const context = strOpt(opts, 'context');
+  const rule = strOpt(opts, 'rule');
+  if (!context) fail('--context zorunludur (kuralın çıktığı durum).');
+  if (!rule) fail('--rule zorunludur (gelecekte uygulanacak genel kural).');
+  const file = path.join(root, ...RULES_REL.split('/'));
+  const md = fs.existsSync(file)
+    ? fs.readFileSync(file, 'utf8')
+    : fs.existsSync(RULES_TEMPLATE) ? fs.readFileSync(RULES_TEMPLATE, 'utf8') : '';
+  const date = today();
+  const who = userName(root) || 'bilinmiyor';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, appendLesson(md, { date, who, context, rule }));
+  return { path: RULES_REL, date, who };
 }
 
 function cmdAcCheck(_args, cwd) {
@@ -833,6 +952,12 @@ export const COMMANDS = {
   status: cmdStatus,
   merge: cmdMerge,
   lesson: cmdLesson,
+  'design-status': cmdDesignStatus,
+  'design-paths': cmdDesignPaths,
+  'design-required': cmdDesignRequired,
+  'design-approve': cmdDesignApprove,
+  'design-reopen': cmdDesignReopen,
+  'design-rule': cmdDesignRule,
   'ac-check': cmdAcCheck,
   'docker-check': cmdDockerCheck,
   preview: cmdPreview,

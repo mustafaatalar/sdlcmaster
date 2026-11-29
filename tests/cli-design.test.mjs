@@ -1,0 +1,232 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { makeTempRepo, git } from './helpers.mjs';
+import { initProject } from '../lib/init.mjs';
+import { DESIGN_TEMPLATE_SENTENCE } from '../lib/design.mjs';
+
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'sdlc.mjs');
+const sdlc = (cwd, ...args) => spawnSync('node', [BIN, ...args], { cwd, encoding: 'utf8' });
+const json = (r) => {
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+};
+
+const read = (dir, rel) => fs.readFileSync(path.join(dir, rel), 'utf8');
+const write = (dir, rel, text) => {
+  const file = path.join(dir, rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+};
+const commitAll = (dir, message) => {
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-m', message);
+};
+
+function project() {
+  const dir = makeTempRepo();
+  initProject(dir, { name: 'deneme', testCommand: 'node -e ""' });
+  // Mevcut sistem: baseline doldurulmuş, new-cr/new-brd açılabilir.
+  write(dir, 'docs/analysis/baseline/00-sistem-ozeti.md', '# Sistem Özeti\n\nMevcut sistem.\n');
+  commitAll(dir, 'şablonlar');
+  return dir;
+}
+
+const DESIGN_DRAFT = '# Tasarım\n\nKaynak: Yeni tasarım\nDurum: Taslak\n';
+
+test('design-status: yeni projede ön yüz yok, tasarım yok, iş yok', () => {
+  const dir = project();
+  assert.deepEqual(json(sdlc(dir, 'design-status')), {
+    frontendPaths: [],
+    frontendCode: false,
+    design: { exists: false, source: null, status: null, from: null },
+    cr: null,
+  });
+});
+
+test('design-status: CR onay satırı ve ön yüz kodu; BRD satırı null', () => {
+  const dir = project();
+  const cr = json(sdlc(dir, 'new-cr', '--title', 'Tasarım Durumu'));
+  let s = json(sdlc(dir, 'design-status'));
+  assert.deepEqual(s.cr, { kind: 'cr', number: '001', designApproval: 'Gerekmiyor' });
+
+  json(sdlc(dir, 'design-paths', '--set', 'web/'));
+  write(dir, 'web/index.html', '<h1>deneme</h1>\n');
+  commitAll(dir, 'ön yüz');
+  s = json(sdlc(dir, 'design-status'));
+  assert.deepEqual(s.frontendPaths, ['web/']);
+  assert.equal(s.frontendCode, true);
+
+  json(sdlc(dir, 'design-required'));
+  assert.equal(json(sdlc(dir, 'design-status')).cr.designApproval, 'Bekliyor');
+  assert.equal(cr.number, '001');
+
+  git(dir, 'checkout', '-b', 'brd/002-yeni-urun');
+  const brdDoc = 'docs/analysis/brd/BRD-002-yeni-urun.md';
+  write(dir, brdDoc, '# BRD-002 — Yeni Ürün\n\nDurum: Taslak\n');
+  const b = json(sdlc(dir, 'design-status'));
+  assert.deepEqual(b.cr, { kind: 'brd', number: '002', designApproval: null });
+});
+
+test('design-paths: CR branch\'inde kırpar, yazar; diğer ayarları korur', () => {
+  const dir = project();
+  json(sdlc(dir, 'new-cr', '--title', 'Yollar'));
+  const cfgPath = path.join(dir, '.sdlc', 'config.json');
+  const before = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  before.deploy = { host: 'example.com', user: 'deploy', service: 'web', port: 8080 };
+  before.extra = { korunur: true };
+  fs.writeFileSync(cfgPath, JSON.stringify(before, null, 2) + '\n');
+
+  assert.deepEqual(json(sdlc(dir, 'design-paths', '--set', ' web/ , app/ui/ ')), {
+    frontendPaths: ['web/', 'app/ui/'],
+  });
+  const raw = read(dir, '.sdlc/config.json');
+  const after = JSON.parse(raw);
+  assert.deepEqual(after.frontendPaths, ['web/', 'app/ui/']);
+  assert.equal(after.name, before.name);
+  assert.deepEqual(after.deploy, before.deploy);
+  assert.deepEqual(after.extra, before.extra);
+  assert.equal(raw, JSON.stringify(after, null, 2) + '\n');
+});
+
+test('design-paths: boş liste, geçersiz yol ve main branch hataları', () => {
+  const dir = project();
+  assert.equal(sdlc(dir, 'design-paths', '--set', 'web/').status, 1);
+
+  json(sdlc(dir, 'new-cr', '--title', 'Yol Deneme'));
+  assert.deepEqual(json(sdlc(dir, 'design-paths', '--set', '')).frontendPaths, []);
+  assert.deepEqual(json(sdlc(dir, 'design-paths', '--set', ' , ')).frontendPaths, []);
+
+  const r = sdlc(dir, 'design-paths', '--set', 'web');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /frontendPaths/);
+  assert.equal(JSON.parse(read(dir, '.sdlc/config.json')).frontendPaths.length, 0);
+});
+
+test('design-required: CR satırını Bekliyor yapar; tekrarı kabul eder; onaylıya hata', () => {
+  const dir = project();
+  const cr = json(sdlc(dir, 'new-cr', '--title', 'Ekran'));
+  assert.deepEqual(json(sdlc(dir, 'design-required')), { number: '001', designApproval: 'Bekliyor' });
+  assert.match(read(dir, cr.docPath), /^Tasarım onayı: Bekliyor$/m);
+
+  assert.deepEqual(json(sdlc(dir, 'design-required')), { number: '001', designApproval: 'Bekliyor' });
+  assert.deepEqual(json(sdlc(dir, 'design-approve')).approved, ['cr']);
+
+  const r = sdlc(dir, 'design-required');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Bu CR'ın örnek sayfası zaten onaylı\./);
+});
+
+test('design-required: iş yokken ve BRD branch\'inde hata', () => {
+  const dir = project();
+  let r = sdlc(dir, 'design-required');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Örnek sayfa onayı yalnız bir CR'da istenebilir\./);
+
+  json(sdlc(dir, 'new-brd', '--title', 'Yeni Ürün'));
+  r = sdlc(dir, 'design-required');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Örnek sayfa onayı yalnız bir CR'da istenebilir\./);
+});
+
+test('design-approve: önce tasarımı, sonra CR satırını onaylar; bekleyen yokken hata', () => {
+  const dir = project();
+  write(dir, 'docs/design/tasarim.md', DESIGN_DRAFT);
+
+  const design = json(sdlc(dir, 'design-approve'));
+  assert.deepEqual(design.approved, ['design']);
+  assert.equal(design.approver, 'Test Kullanici');
+  assert.match(design.date, /^\d{4}-\d{2}-\d{2}$/);
+  const md = read(dir, 'docs/design/tasarim.md');
+  assert.match(md, /^Durum: Onaylandı$/m);
+  assert.match(md, /^Onaylayan: Test Kullanici$/m);
+  assert.match(md, /^Tarih: \d{4}-\d{2}-\d{2}$/m);
+
+  commitAll(dir, 'onaylı tasarım');
+  const cr = json(sdlc(dir, 'new-cr', '--title', 'Yeni Ekran'));
+  json(sdlc(dir, 'design-required'));
+  const line = json(sdlc(dir, 'design-approve'));
+  assert.deepEqual(line.approved, ['cr']);
+  assert.match(read(dir, cr.docPath), /^Tasarım onayı: Onaylandı$/m);
+
+  const r = sdlc(dir, 'design-approve');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Onay bekleyen bir tasarım yok\./);
+});
+
+test('design-approve: git user.name yoksa approve mesajıyla hata, dosya değişmez', () => {
+  const dir = project();
+  write(dir, 'docs/design/tasarim.md', DESIGN_DRAFT);
+  git(dir, 'config', 'user.name', '');
+  const r = sdlc(dir, 'design-approve');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /git user\.name ayarlı değil\. Önce: git config user\.name "Adınız"/);
+  assert.match(read(dir, 'docs/design/tasarim.md'), /^Durum: Taslak$/m);
+});
+
+test('design-reopen: Taslak yapar, onay satırlarını siler, CR satırına dokunmaz', () => {
+  const dir = project();
+  write(dir, 'docs/design/tasarim.md', DESIGN_DRAFT);
+  json(sdlc(dir, 'design-approve'));
+  commitAll(dir, 'onaylı tasarım');
+
+  const cr = json(sdlc(dir, 'new-cr', '--title', 'Ekran'));
+  json(sdlc(dir, 'design-required'));
+  assert.deepEqual(json(sdlc(dir, 'design-approve')).approved, ['cr']);
+
+  assert.deepEqual(json(sdlc(dir, 'design-reopen')), { status: 'Taslak' });
+  const md = read(dir, 'docs/design/tasarim.md');
+  assert.match(md, /^Durum: Taslak$/m);
+  assert.match(md, /^Kaynak: Yeni tasarım$/m);
+  assert.doesNotMatch(md, /^Onaylayan:/m);
+  assert.doesNotMatch(md, /^Tarih:/m);
+  assert.match(read(dir, cr.docPath), /^Tasarım onayı: Onaylandı$/m);
+});
+
+test('design-reopen: dosya yoksa veya şablonsa hata', () => {
+  const dir = project();
+  let r = sdlc(dir, 'design-reopen');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Yeniden açılacak bir tasarım yok\./);
+
+  write(dir, 'docs/design/tasarim.md', `# Tasarım\n\n${DESIGN_TEMPLATE_SENTENCE}\n`);
+  r = sdlc(dir, 'design-reopen');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Yeniden açılacak bir tasarım yok\./);
+});
+
+test('design-rule: kuralı tarih ve kişiyle ekler; eksik bayrakta hata', () => {
+  const dir = project();
+  const r = json(sdlc(dir, 'design-rule', '--context', 'Form düğmeleri', '--rule', 'Birincil düğme sağ altta.'));
+  assert.equal(r.path, 'docs/design/kurallar.md');
+  assert.equal(r.who, 'Test Kullanici');
+  assert.match(r.date, /^\d{4}-\d{2}-\d{2}$/);
+
+  let md = read(dir, 'docs/design/kurallar.md');
+  assert.ok(md.includes('### '));
+  assert.ok(md.includes('Form düğmeleri'));
+  assert.ok(md.includes('- Kim: Test Kullanici'));
+  assert.ok(md.includes('- Kural: Birincil düğme sağ altta.'));
+
+  json(sdlc(dir, 'design-rule', '--context', 'Tarih biçimi', '--rule', 'Tablolarda tarih GG.AA.YYYY gösterilir.'));
+  md = read(dir, 'docs/design/kurallar.md');
+  assert.ok(md.includes('GG.AA.YYYY'));
+
+  assert.equal(sdlc(dir, 'design-rule', '--rule', 'x').status, 1);
+  assert.equal(sdlc(dir, 'design-rule', '--context', 'x').status, 1);
+});
+
+test('status: design alanı içerir', () => {
+  const dir = project();
+  assert.deepEqual(json(sdlc(dir, 'status')).design, { exists: false, source: null, status: null, from: null });
+  write(dir, 'docs/design/tasarim.md', DESIGN_DRAFT);
+  assert.deepEqual(json(sdlc(dir, 'status')).design, {
+    exists: true,
+    source: 'Yeni tasarım',
+    status: 'Taslak',
+    from: 'worktree',
+  });
+});
