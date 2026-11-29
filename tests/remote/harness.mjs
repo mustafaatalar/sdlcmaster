@@ -21,6 +21,7 @@ export function makeServer() {
     acme: path.join(base, 'acme'),
     dockerLog: path.join(base, 'docker.log'),
     sudoLog: path.join(base, 'sudo.log'),
+    healthCount: path.join(base, 'health.count'),
   };
   for (const d of [s.root, s.nginxDir, s.acme]) fs.mkdirSync(d, { recursive: true });
   s.envDir = (proj) => path.join(s.root, proj, 'dev');
@@ -36,6 +37,7 @@ export function makeServer() {
     SSH_CONNECTION: `10.0.0.5 50000 ${SERVER_IP} 22`,
     FAKE_DOCKER_LOG: s.dockerLog,
     FAKE_SUDO_LOG: s.sudoLog,
+    FAKE_HEALTH_COUNT: s.healthCount,
     ...extra,
   });
   s.dockerLogText = () => (fs.existsSync(s.dockerLog) ? fs.readFileSync(s.dockerLog, 'utf8') : '');
@@ -43,6 +45,7 @@ export function makeServer() {
   s.clearLogs = () => {
     fs.rmSync(s.dockerLog, { force: true });
     fs.rmSync(s.sudoLog, { force: true });
+    fs.rmSync(s.healthCount, { force: true });
   };
   s.state = (proj) => JSON.parse(fs.readFileSync(path.join(s.envDir(proj), 'state.json'), 'utf8'));
   s.setVerified = (proj, verified = true) => {

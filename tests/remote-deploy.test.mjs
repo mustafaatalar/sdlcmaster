@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeServer, makeTar, releaseId, runRemote, deploy, SERVER_IP } from './remote/harness.mjs';
+import { spawnSync } from 'node:child_process';
+import { makeServer, makeTar, releaseId, runRemote, deploy, SERVER_IP, SCRIPT } from './remote/harness.mjs';
 
 const win = process.platform === 'win32';
 const opts = { skip: win ? 'bash betiği testleri Windows\'ta çalışmaz' : false };
@@ -159,6 +160,7 @@ test('sağlık başarısız (ikinci deploy): otomatik geri dönüş, veritabanı
   assert.equal(r.json.rolledBack, true);
   assert.equal(r.json.firstDeploy, false);
   assert.match(r.json.message, /geri dönüldü/);
+  assert.equal(r.json.previousHealthy, false, 'global 500: önceki sürüm de sağlıksız');
   const log = srv.dockerLogText().split('\n');
   const restoreIdx = log.findIndex((l) => /pg_restore --clean --if-exists/.test(l));
   assert.ok(restoreIdx >= 0, 'pg_restore yok');
@@ -170,6 +172,97 @@ test('sağlık başarısız (ikinci deploy): otomatik geri dönüş, veritabanı
   assert.equal(st.verified, true);
   assert.equal(fs.readFileSync(confPath(srv, 'deneme'), 'utf8'), conf);
   assert.match(fs.readFileSync(path.join(srv.envDir('deneme'), 'deploy.log'), 'utf8'), new RegExp(`${id2}\\tTest Kullanici\\tbaşarısız:health`));
+});
+
+test('sağlık başarısız, önceki sürüm sağlıklı: rolledBack:true, previousHealthy:true', opts, () => {
+  const srv = makeServer();
+  const { tar, sha } = makeTar();
+  const id1 = releaseId(1, sha);
+  assert.equal(deploy(srv, 'deneme', id1, tar, { env: { FAKE_HAS_DB: '1' } }).code, 0);
+  srv.setVerified('deneme');
+  srv.clearLogs();
+  const id2 = releaseId(2, sha);
+  // Zaman aşımı 0: her sağlık beklemesi tek curl çağrısı yapar → yeni sürüm 500, önceki sürüm 200.
+  const r = deploy(srv, 'deneme', id2, tar, { env: { FAKE_HAS_DB: '1', SDLC_HEALTH_TIMEOUT: '0', FAKE_HEALTH_SEQ: '500,200' } });
+  assert.equal(r.code, 1);
+  assert.equal(r.json.stage, 'health');
+  assert.equal(r.json.rolledBack, true);
+  assert.equal(r.json.previousHealthy, true);
+  assert.doesNotMatch(r.json.message, /sağlık kontrolünden geçmedi/);
+  assert.match(srv.dockerLogText(), /pg_restore --clean --if-exists/);
+  assert.equal(fs.readFileSync(srv.healthCount, 'utf8').trim(), '2');
+  assert.equal(srv.current('deneme'), id1);
+  assert.equal(srv.state('deneme').verified, true);
+  assert.ok(!fs.existsSync(path.join(srv.envDir('deneme'), 'releases', id2)), 'durdurulan sürüm klasörü kalmış');
+});
+
+test('önceki sürüm hazırlanamazsa yeni sürüm çalışır kalır: klasör korunur, current yeni, verified:false', opts, () => {
+  const srv = makeServer();
+  const { tar, sha } = makeTar();
+  const id1 = releaseId(1, sha);
+  assert.equal(deploy(srv, 'deneme', id1, tar).code, 0);
+  srv.setVerified('deneme');
+  srv.clearLogs();
+  const id2 = releaseId(2, sha);
+  const r = deploy(srv, 'deneme', id2, tar, { env: { FAKE_HEALTH: '500', FAKE_BUILD_FAIL_FOR: `releases/${id1}/` } });
+  assert.equal(r.code, 1);
+  assert.equal(r.json.stage, 'health');
+  assert.equal(r.json.rolledBack, false);
+  assert.equal(r.json.previousHealthy, null);
+  assert.match(r.json.message, /çalışmaya devam ediyor/);
+  assert.doesNotMatch(srv.dockerLogText(), / down/);
+  const envDir = srv.envDir('deneme');
+  assert.ok(fs.existsSync(path.join(envDir, 'releases', id2, 'sdlc.override.yml')), 'çalışan sürümün klasörü silinmiş');
+  assert.equal(srv.current('deneme'), id2);
+  const st = srv.state('deneme');
+  assert.equal(st.current, id2);
+  assert.equal(st.previous, id1);
+  assert.equal(st.verified, false);
+  const r2 = deploy(srv, 'deneme', releaseId(3, sha), tar);
+  assert.equal(r2.json.stage, 'lock');
+  assert.match(r2.json.message, /doğrulanmadı/);
+});
+
+test('ilk deploy başarısız ve down da başarısız: klasör korunur, current yeni, verified:false', opts, () => {
+  const srv = makeServer();
+  const { tar, sha } = makeTar();
+  const id = releaseId(1, sha);
+  const r = deploy(srv, 'deneme', id, tar, { env: { FAKE_HEALTH: '500', FAKE_DOWN_FAIL: '1' } });
+  assert.equal(r.code, 1);
+  assert.equal(r.json.firstDeploy, true);
+  assert.equal(r.json.rolledBack, false);
+  assert.ok(fs.existsSync(path.join(srv.envDir('deneme'), 'releases', id)));
+  assert.equal(srv.current('deneme'), id);
+  assert.equal(srv.state('deneme').verified, false);
+});
+
+test('istemci bağlantısı koparsa deploy tutarlı biçimde biter ve çıktı dosyaya yazılır', opts, () => {
+  const srv = makeServer();
+  const { tar, sha } = makeTar();
+  const tarFile = path.join(srv.base, 'in.tar');
+  fs.writeFileSync(tarFile, tar);
+  const run = (id, extraEnv = {}) => spawnSync('bash', ['-c',
+    `bash "${SCRIPT}" deploy deneme ${id} --service web --port 8080 --health / --by T < "${tarFile}" | head -c 1 > /dev/null`],
+  { env: srv.env(extraEnv), encoding: 'utf8' });
+  const id1 = releaseId(1, sha);
+  run(id1);
+  const envDir = srv.envDir('deneme');
+  assert.equal(srv.current('deneme'), id1);
+  assert.equal(srv.state('deneme').verified, false);
+  assert.ok(!fs.existsSync(path.join(envDir, '.lock')), 'kilit kalmış');
+  const out = fs.readFileSync(path.join(envDir, `deploy-${id1}.out`), 'utf8').trim().split('\n');
+  assert.ok(out.some((l) => l.startsWith('> ')));
+  assert.equal(JSON.parse(out[out.length - 1]).ok, true);
+  // Koparken sağlık başarısız: yine de geri dönüş tamamlanır.
+  srv.setVerified('deneme');
+  const id2 = releaseId(2, sha);
+  run(id2, { FAKE_HEALTH: '500' });
+  assert.equal(srv.current('deneme'), id1);
+  const out2 = fs.readFileSync(path.join(envDir, `deploy-${id2}.out`), 'utf8').trim().split('\n');
+  const j = JSON.parse(out2[out2.length - 1]);
+  assert.equal(j.ok, false);
+  assert.equal(j.rolledBack, true);
+  assert.match(fs.readFileSync(path.join(envDir, 'deploy.log'), 'utf8'), new RegExp(`${id2}\\tT\\tbaşarısız:health`));
 });
 
 test('geri yükleme başarısızsa rolledBack:false ve mesaj', opts, () => {
@@ -366,6 +459,7 @@ test('7 başarılı deploy sonrası 5 sürüm ve 5 yedek kalır', opts, () => {
   assert.equal(rels.length, 5);
   assert.deepEqual(rels, [3, 4, 5, 6, 7].map((i) => releaseId(i, sha)));
   assert.equal(fs.readdirSync(path.join(envDir, 'backups')).length, 5);
+  assert.equal(fs.readdirSync(envDir).filter((f) => /^deploy-.*\.out$/.test(f)).length, 5);
   assert.equal(fs.readFileSync(path.join(envDir, 'deploy.log'), 'utf8').trim().split('\n').length, 7);
 });
 

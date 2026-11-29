@@ -7,6 +7,9 @@
 # Çıktı: ilerleme satırları ("> ...") ve son satırda tek satır JSON. Exit kodu JSON'daki ok ile tutarlı.
 # Taşınabilir bash (bash 3.2+): ilişkisel dizi, ${x,,}, readarray, realpath kullanılmaz.
 set -euo pipefail
+# İstemci (ssh) bağlantısı koparsa betik yarıda kalmasın: HUP ve PIPE yok sayılır, her deploy tutarlı bir
+# sona (başarı + verified:false ya da geri dönüş) kadar çalışır; çıktı <ortam>/deploy-<sürüm>.out'ta da durur.
+trap '' HUP PIPE
 
 SDLC_REMOTE_VERSION=1
 
@@ -25,7 +28,7 @@ ENV_NAME=dev
 
 # ---------------------------------------------------------------- genel yardımcılar
 
-say() { printf '> %s\n' "$*"; }
+say() { printf '> %s\n' "$*" 2> /dev/null || true; }
 
 # JSON dize değeri (tırnaklı). Ters bölü, tırnak ve kontrol karakterleri kaçışlanır/atılır.
 json_str() {
@@ -82,6 +85,20 @@ cleanup() {
   if [ -n "$LOCK_HELD" ]; then rm -rf "$LOCK_HELD"; fi
 }
 trap cleanup EXIT
+
+# Çıktı aktarıcı: her satırı dosyaya ve (yaşıyorsa) istemciye yazar; istemci koparsa dosyaya yazmayı sürdürür.
+relay() { # <dosya>
+  local line
+  while IFS= read -r line || [ -n "$line" ]; do
+    printf '%s\n' "$line" >> "$1" 2> /dev/null || true
+    printf '%s\n' "$line" 2> /dev/null || true
+  done
+}
+
+# Bu noktadan sonra stdout ve stderr aktarıcıdan geçer.
+start_output_log() { # <dosya>
+  exec > >(relay "$1") 2>&1
+}
 
 # ---------------------------------------------------------------- ortam ve durum
 
@@ -268,13 +285,15 @@ wait_db() { # <sürüm-id>
 # Ortak geri dönüş adımı (otomatik ve elle geri alma kullanır):
 # restore_release <durdurulacak-sürüm> <açılacak-sürüm> <yedek-dosyası|""> <iç-port> <sağlık-yolu>
 # Yedek verilmişse veritabanı o yedekten geri yüklenir (pg_restore --clean --if-exists).
-# Dönüş: 0 tamam; 1 bir adım başarısız (geri dönüş yarım); 3 adımlar tamam ama sağlık kontrolü geçmedi.
+# Dönüş: 0 tamam; 3 adımlar tamam ama sağlık kontrolü geçmedi;
+#        2 'from' durdurulmadan başarısız (from hâlâ çalışıyor olabilir, hiçbir şey değişmedi);
+#        1 'from' durdurulduktan sonra bir adım başarısız (geri dönüş yarım, çalışan sürüm yok).
 restore_release() {
   local from="$1" to="$2" dump="$3" port="$4" health="$5"
   say "Önceki sürüm ($to) hazırlanıyor"
-  compose_rel "$to" build 2>&1 || return 1
+  compose_rel "$to" build 2>&1 || return 2
   say "Yeni sürümün container'ları durduruluyor"
-  compose_rel "$from" down --remove-orphans 2>&1 || true
+  compose_rel "$from" down --remove-orphans 2>&1 || return 2
   if [ -n "$dump" ]; then
     say "Veritabanı yedekten geri yükleniyor"
     compose_rel "$to" up -d db 2>&1 || return 1
@@ -448,6 +467,15 @@ prune() {
   done
 }
 
+# deploy-<sürüm>.out çıktı dosyalarından en yeni KEEP tanesi kalır.
+prune_outputs() {
+  local n=0 name
+  for name in $(ls -1 "$ENV_DIR" | grep -E '^deploy-.*\.out$' | sort -r || true); do
+    n=$((n + 1))
+    if [ "$n" -gt "$KEEP" ]; then rm -f "${ENV_DIR:?}/$name"; fi
+  done
+}
+
 # ---------------------------------------------------------------- deploy
 
 CREATED_REL=0
@@ -455,16 +483,28 @@ LOG_ENABLED=0
 REL=""
 BY=""
 
-# deploy_fail <stage> <rolledBack> <firstDeploy> <mesaj>
+# deploy_fail <stage> <rolledBack> <firstDeploy> <mesaj> [previousHealthy: true|false|null]
+# Sürüm klasörü yalnız bu deploy'da oluşturulduysa ve container'ları hiç açılmadıysa ya da durdurulduysa silinir
+# (CREATED_REL=1; yeni sürüm çalışır kalırsa keep_new_running bunu 0 yapar).
 deploy_fail() {
   drain_stdin
   if [ "$CREATED_REL" = 1 ] && [ -n "$REL" ] && [ "$(link_release current)" != "$REL" ]; then
     rm -rf "${ENV_DIR:?}/releases/$REL"
   fi
   if [ "$LOG_ENABLED" = 1 ]; then log_line "$REL" "$BY" "başarısız:$1"; fi
-  printf '{"ok":false,"stage":%s,"rolledBack":%s,"firstDeploy":%s,"message":%s}\n' \
-    "$(json_str "$1")" "$2" "$3" "$(json_str "$4")"
+  printf '{"ok":false,"stage":%s,"rolledBack":%s,"firstDeploy":%s,"previousHealthy":%s,"message":%s}\n' \
+    "$(json_str "$1")" "$2" "$3" "${5:-null}" "$(json_str "$4")" 2> /dev/null || true
   exit 1
+}
+
+# Geri dönüş yeni sürümü durduramadıysa: gerçekte çalışan sürümü (yeni) current yapar, verified:false bırakır;
+# sonraki deploy, doğrulama ya da elle geri alma yapılmadan açılmaz. Sürüm klasörü korunur.
+keep_new_running() { # <stage> <firstDeploy> <mesaj>
+  set_link previous "$CUR"
+  set_link current "$REL"
+  write_state "$REL" "$CUR" false "$P_INT" "$P_EXT"
+  CREATED_REL=0
+  deploy_fail "$1" false "$2" "$3"
 }
 
 # Sağlık/nginx/up başarısızlığında: önceki sürüme dön (veritabanı dahil) ya da ilk deploy'da ortamı kapat.
@@ -472,21 +512,30 @@ auto_rollback() { # <stage> <mesaj>
   local dump="" rc=0
   if [ -z "$CUR" ]; then
     say "İlk deploy başarısız; ortam kapatılıyor"
-    compose_rel "$REL" down --remove-orphans 2>&1 || true
-    nginx_restore_snapshot
-    deploy_fail "$1" false true "$2 İlk deploy başarısız, ortam kapatıldı."
+    if compose_rel "$REL" down --remove-orphans 2>&1; then
+      nginx_restore_snapshot
+      deploy_fail "$1" false true "$2 İlk deploy başarısız, ortam kapatıldı."
+    fi
+    keep_new_running "$1" true "$2 İlk deploy başarısız ve container'lar durdurulamadı; yeni sürüm ($REL) çalışıyor ve doğrulanmadı. Doğrulayın ya da sunucuyu elle kontrol edin."
   fi
   say "Otomatik geri dönüş: $CUR"
   [ -s "$ENV_DIR/backups/$REL.dump" ] && dump="$ENV_DIR/backups/$REL.dump"
-  nginx_restore_snapshot
   restore_release "$REL" "$CUR" "$dump" "$P_INT" "$HEALTH" || rc=$?
-  if [ "$rc" = 0 ]; then
-    deploy_fail "$1" true false "$2 Önceki sürüme ($CUR) geri dönüldü."
-  fi
-  if [ "$rc" = 3 ]; then
-    deploy_fail "$1" true false "$2 Önceki sürüme ($CUR) geri dönüldü, ancak önceki sürüm de sağlık kontrolünden geçmedi."
-  fi
-  deploy_fail "$1" false false "$2 Önceki sürüme ($CUR) geri dönüş tamamlanamadı; sunucu elle kontrol edilmeli."
+  case "$rc" in
+    0)
+      nginx_restore_snapshot
+      deploy_fail "$1" true false "$2 Önceki sürüme ($CUR) geri dönüldü." true
+      ;;
+    3)
+      nginx_restore_snapshot
+      deploy_fail "$1" true false "$2 Önceki sürüme ($CUR) geri dönüldü, ancak önceki sürüm de sağlık kontrolünden geçmedi." false
+      ;;
+    2)
+      keep_new_running "$1" false "$2 Önceki sürüme ($CUR) dönülemedi (önceki sürüm hazırlanamadı ya da yeni sürüm durdurulamadı); yeni sürüm ($REL) çalışmaya devam ediyor ve doğrulanmadı. Doğrulayın ya da geri alın."
+      ;;
+  esac
+  nginx_restore_snapshot
+  deploy_fail "$1" false false "$2 Önceki sürüme ($CUR) geri dönüş tamamlanamadı; yeni sürüm durduruldu, çalışan sürüm yok. Sunucu elle kontrol edilmeli."
 }
 
 cmd_deploy() {
@@ -516,6 +565,8 @@ cmd_deploy() {
   if [ -n "$domain" ]; then matches "$domain" "$RE_DOMAIN" || die "Geçersiz alan adı: $domain"; fi
   [ -n "$BY" ] || BY="bilinmiyor"
   [ -n "$domain" ] || https=0
+  mkdir -p "$ENV_DIR"
+  start_output_log "$ENV_DIR/deploy-$REL.out"
 
   # Kilit ve doğrulanmamış sürüm kontrolü
   acquire_env_lock
@@ -637,10 +688,11 @@ cmd_deploy() {
   rm -f "$NGINX_SAVED"
   prune "$ENV_DIR/releases" "$KEEP" "$REL $CUR"
   prune "$ENV_DIR/backups" "$KEEP" ""
+  prune_outputs
   log_line "$REL" "$BY" "başarılı"
   say "Deploy tamamlandı: $url"
   printf '{"ok":true,"release":%s,"url":%s,"port":%s,"https":%s,"dns":%s,"cert":%s,"verified":false}\n' \
-    "$(json_str "$REL")" "$(json_str "$url")" "$P_EXT" "$https_json" "$(json_str "$dns")" "$(json_str_or_null "$cert")"
+    "$(json_str "$REL")" "$(json_str "$url")" "$P_EXT" "$https_json" "$(json_str "$dns")" "$(json_str_or_null "$cert")" 2> /dev/null || true
 }
 
 # ---------------------------------------------------------------- giriş
