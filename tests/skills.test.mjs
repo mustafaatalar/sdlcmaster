@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SKILLS = ['sdlc', 'brd-analysis', 'cr-analysis', 'baseline-analysis', 'project-feedback', 'project-init', 'deploy', 'server-setup'];
+const SKILLS = ['sdlc', 'brd-analysis', 'cr-analysis', 'baseline-analysis', 'project-feedback', 'project-init', 'deploy', 'server-setup', 'ui-design'];
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const skill = (name) => read(`skills/${name}/SKILL.md`);
 
@@ -54,7 +54,7 @@ for (const name of SKILLS) {
     assert.equal(fm.name, name);
     assert.ok((fm.description ?? '').length >= 40, 'description en az 40 karakter olmalı');
     const lines = md.split(/\r?\n/).length;
-    assert.ok(lines >= 40 && lines <= 120, `${name} odaklı kalmalı (${lines} satır)`);
+    assert.ok(lines >= 40 && lines <= 160, `${name} odaklı kalmalı (${lines} satır)`);
   });
 
   test(`${name}: sade Türkçe iletişim kuralı ve CLI sözleşmesi`, () => {
@@ -136,7 +136,7 @@ test('skill\'lerde anılan her sdlc.mjs alt komutu ve bayrağı CLI\'de var', ()
 });
 
 test('skill\'lerde alıntılanan hook mesajları hook kaynaklarında birebir var', () => {
-  const hooks = ['hooks/guard-commit.mjs', 'hooks/guard-edit.mjs', 'hooks/guard-remote.mjs', 'hooks/session-start.mjs', 'lib/cr.mjs'].map(read).join('\n');
+  const hooks = ['hooks/guard-commit.mjs', 'hooks/guard-edit.mjs', 'hooks/guard-remote.mjs', 'hooks/session-start.mjs', 'lib/cr.mjs', 'lib/design.mjs'].map(read).join('\n');
   for (const name of SKILLS) {
     for (const m of skill(name).matchAll(/^> "(.+)"$/gm)) {
       const fixed = m[1].split(/<NNN>|<PREFIX>/);
@@ -241,4 +241,104 @@ test('koruma kuralı: sunucuya elle bağlanma; deploy, durum, geri alma ve gizli
   }
   assert.ok(guard.includes('> "Bu projede sunucuya elle bağlanılmaz.'), 'guard-remote mesajı alıntılanmalı');
   assert.doesNotMatch(guard, /henüz kurulu değil/);
+});
+
+test('ui-design: dört kip, tasarım komutları, opened, Tutarsızlıklar ve kabul kriteri cümlesi', () => {
+  const md = skill('ui-design');
+  for (const s of [
+    'design-status', 'design-paths', 'design-open', 'design-approve', 'design-required', 'design-reopen',
+    'design-rule', 'opened', 'Tutarsızlıklar', 'Bu CR kod değiştirmez; otomatik kabul kriteri yoktur.',
+    'frontendCode', 'designApproval', 'Tasarım: mevcut ön yüz', 'Geri bildirim: <konu>', 'cr-analysis',
+    'Bu dosyayı tarayıcınızda açın', 'Bundan sonra bu projede şunu uygulayacağım: <kural>.',
+  ]) {
+    assert.ok(md.includes(s), `ui-design "${s}" içermeli`);
+  }
+  for (let k = 1; k <= 4; k++) assert.ok(md.includes(`Kip ${k}`), `ui-design Kip ${k}'i anlatmalı`);
+  // Kip 2: tek açık onayla önce approve, sonra design-approve; ardından Geliştirmede ve merge.
+  const kip2 = md.slice(md.indexOf('## Kip 2'), md.indexOf('## Kip 3'));
+  const ia = kip2.indexOf('sdlc.mjs" approve');
+  const ida = kip2.indexOf('sdlc.mjs" design-approve');
+  const iset = kip2.indexOf('set-status --status Geliştirmede');
+  const im = kip2.indexOf('sdlc.mjs" merge');
+  assert.ok(md.includes('## Kip 2') && ia !== -1 && ia < ida && ida < iset && iset < im, `Kip 2 sırası approve → design-approve → set-status → merge olmalı: ${[ia, ida, iset, im]}`);
+});
+
+test('sdlc: tasarım yönlendirmesi ve iki ön yüz kapısı mesajı birebir', async () => {
+  const md = skill('sdlc');
+  const { DESIGN_NOT_APPROVED_MSG, SCREEN_NOT_APPROVED_MSG } = await import('../lib/design.mjs');
+  for (const s of ['ui-design', `> "${DESIGN_NOT_APPROVED_MSG}"`, `> "${SCREEN_NOT_APPROVED_MSG}"`, 'design-paths', 'örnek sayfadaki ekranla karşılaştır']) {
+    assert.ok(md.includes(s), `sdlc "${s}" içermeli`);
+  }
+});
+
+test('cr-analysis: tasarım dosyalarını okur, özel ekranda design-required', () => {
+  const md = skill('cr-analysis');
+  for (const s of ['docs/design/tasarim.md', 'docs/design/kurallar.md', 'design-required', 'dashboard', 'Ekranlar ve tasarım']) {
+    assert.ok(md.includes(s), `cr-analysis "${s}" içermeli`);
+  }
+});
+
+test('project-feedback, project-init ve brd-analysis ui-design\'a yönlendirir', () => {
+  for (const name of ['project-feedback', 'project-init', 'brd-analysis']) {
+    assert.ok(skill(name).includes('ui-design'), `${name} "ui-design" içermeli`);
+  }
+  assert.ok(skill('brd-analysis').includes('Ürünün bir kullanıcı arayüzü vardır.'));
+  assert.ok(skill('project-init').includes('design-paths --set'));
+});
+
+test('tasarım her zaman plandan önce: cr-analysis, brd-analysis ve sdlc devam rotası ui-design\'a bakar', () => {
+  for (const [name, kip] of [['cr-analysis', 'Kip 3'], ['brd-analysis', 'Kip 1']]) {
+    const md = skill(name);
+    const gecis = md.slice(md.indexOf('## Geliştirmeye geçiş'));
+    const iu = gecis.indexOf('ui-design');
+    assert.ok(iu !== -1 && gecis.includes(kip) && iu < gecis.indexOf('superpowers:writing-plans'), `${name}: geçişte plandan önce ui-design (${kip})`);
+  }
+  const cr = skill('cr-analysis');
+  assert.ok(cr.indexOf('design-status') < cr.indexOf('sdlc.mjs" new-cr'), 'cr-analysis new-cr öncesi design-status bakmalı');
+  const sdlcMd = skill('sdlc');
+  const dev = sdlcMd.slice(sdlcMd.indexOf('   - `Geliştirmede` (ör.'));
+  assert.ok(dev.indexOf('ui-design') !== -1 && dev.indexOf('ui-design') < dev.indexOf('docs/superpowers/plans/'), 'Geliştirmede rotası önce tasarıma bakmalı');
+  assert.ok(sdlcMd.indexOf('`frontendPaths` boş') < sdlcMd.indexOf('   - Aksi halde → `cr-analysis`'), 'yükseltme önerisi yönlendirmeden önce gelmeli');
+});
+
+test('ui-design: Kip 2 mevcut işe git merge main ile döner; şablon cümlesi kaldırılır; döngü Kip 4\'ten önce', () => {
+  const md = skill('ui-design');
+  const kip2 = md.slice(md.indexOf('## Kip 2'), md.indexOf('## Kip 3'));
+  for (const s of ['git merge main', 'git checkout <o branch>', 'Tasarımı\n   onaylıyor musunuz?', 'Bu projede henüz tasarım yok']) {
+    assert.ok(kip2.includes(s), `Kip 2 "${s}" içermeli`);
+  }
+  assert.ok(md.slice(md.indexOf('## Kip 1'), md.indexOf('## Kip 2')).includes('Bu projede henüz tasarım yok'));
+  const secim = md.slice(md.indexOf('## Adımlar'), md.indexOf('2. Örnek sayfa'));
+  assert.ok(secim.indexOf('`Taslak`') < secim.indexOf('Kip 4') && secim.indexOf('`Bekliyor`') < secim.indexOf('Kip 4'), 'süren döngü Kip 4\'ten önce');
+  assert.ok(secim.includes('yapılacak bir şey yok') && secim.includes('Kip 2\'nin 7. adımında'));
+  const kip4 = md.slice(md.indexOf('## Kip 4'));
+  assert.ok(kip4.includes('bu CR\'da') && kip4.includes('testleri çalıştır'), 'Kip 4 onaylı CR\'da kodu orada değiştirir');
+});
+
+test('ui-design: yükseltilmiş projede design-paths Kip 2\'de onaydan sonra yazılır', () => {
+  const md = skill('ui-design');
+  const kip2 = md.slice(md.indexOf('## Kip 2'), md.indexOf('## Kip 3'));
+  const ia = kip2.indexOf('sdlc.mjs" approve');
+  const ip = kip2.indexOf('design-paths');
+  assert.ok(ia !== -1 && ip > ia && ip < kip2.indexOf('set-status --status Geliştirmede'), 'Kip 2: approve → design-paths → set-status');
+  const secim = md.slice(md.indexOf('## Adımlar'), md.indexOf('2. Örnek sayfa'));
+  assert.ok(!secim.includes('sdlc.mjs" design-paths'), 'kip seçiminde ayar yazılmamalı');
+  assert.ok(kip2.includes('INDEX.md'), 'Kip 2 dönüşü INDEX çakışmasını anmalı');
+});
+
+test('eski projeler: ui-design design-init ve onaydan sonra init --upgrade; cr-analysis ilk ekranlar; project-init tasarım kuralları', () => {
+  const md = skill('ui-design');
+  assert.ok(md.includes('sdlc.mjs" design-init'), 'ui-design design-init çalıştırmalı');
+  const kip2 = md.slice(md.indexOf('## Kip 2'), md.indexOf('## Kip 3'));
+  const ia = kip2.indexOf('sdlc.mjs" approve');
+  const iu = kip2.indexOf('init --upgrade');
+  assert.ok(kip2.indexOf('design-init') < ia, 'Kip 2: design-init onaydan önce');
+  assert.ok(ia !== -1 && iu > ia && iu < kip2.indexOf('sdlc.mjs" merge'), 'Kip 2: init --upgrade approve sonrası, merge öncesi');
+  assert.ok(kip2.includes('madde işaretsiz'), 'Kip 2 durum satırlarının düz kalacağını söylemeli');
+  assert.ok(skill('sdlc').includes('init --upgrade'));
+  const cr = skill('cr-analysis');
+  assert.match(cr, /`design\.exists` `false` ve `frontendCode` `false`[\s\S]{0,200}design-required/, 'cr-analysis ilk ekranlarda design-required');
+  const init = skill('project-init');
+  assert.ok(init.includes('## Tasarım kuralları') && init.includes('@docs/design/kurallar.md'));
+  assert.ok(init.includes('*.vue') && init.includes('daha dar önek'));
 });

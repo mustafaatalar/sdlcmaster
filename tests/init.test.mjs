@@ -9,6 +9,7 @@ import { initProject } from '../lib/init.mjs';
 import { makeTempRepo, git } from './helpers.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { readStatus } from '../lib/analysis.mjs';
+import { parseDesign, readDesignApproval } from '../lib/design.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'sdlc.mjs');
 const sdlc = (cwd, ...args) => spawnSync('node', [BIN, ...args], { cwd, encoding: 'utf8' });
@@ -216,4 +217,174 @@ test('CLI init --upgrade: yalnız hazır projede ve cr/ ya da brd/ branch\'inde 
   const brd = sdlc(root, 'init', '--upgrade');
   assert.equal(brd.status, 0, brd.stderr);
   assert.ok(JSON.parse(brd.stdout).updated.includes('.gitignore'));
+});
+
+const DESIGN_RULE_1 = '- Ön yüz değişiklikleri docs/design/tasarim.md, docs/design/kurallar.md ve docs/design/ornekler/ altındaki onaylı örneklere birebir uyar; kullanıcı açıkça istemedikçe mevcut görünüm değiştirilmez.';
+const DESIGN_RULE_2 = '- Görünüm veya kullanım hakkındaki her geri bildirim sdlc:ui-design ile tasarım dosyalarına işlenir.';
+const DESIGN_UPGRADE_FILES = [
+  '.sdlc/config.json',
+  'CLAUDE.md',
+  'docs/analysis/cr/_SABLON.md',
+  'docs/design/kurallar.md',
+  'docs/design/ornekler/.gitkeep',
+  'docs/design/tasarim.md',
+];
+
+// Plan 2 ile kurulmuş proje: tasarım dosyaları, CLAUDE.md tasarım bloğu/satırları,
+// config frontendPaths ve CR şablonu tasarım onayı satırı yok.
+function stripDesignAdditions(root) {
+  fs.rmSync(path.join(root, 'docs', 'design'), { recursive: true, force: true });
+
+  const claudePath = path.join(root, 'CLAUDE.md');
+  const lines = fs.readFileSync(claudePath, 'utf8').split('\n');
+  const i = lines.indexOf('## Tasarım kuralları');
+  assert.ok(i >= 0, 'şablonda tasarım bloğu yok');
+  assert.equal(lines[i + 2], '@docs/design/kurallar.md');
+  lines.splice(i, 4);
+  const kept = lines.filter((l) => !l.startsWith('- Ön yüz değişiklikleri') && !l.startsWith('- Görünüm veya kullanım'));
+  fs.writeFileSync(claudePath, kept.join('\n'));
+
+  const cfgPath = path.join(root, '.sdlc', 'config.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  delete cfg.frontendPaths;
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n');
+
+  const crPath = path.join(root, 'docs', 'analysis', 'cr', '_SABLON.md');
+  const cr = fs.readFileSync(crPath, 'utf8').replace(/^Tasarım onayı:[^\r\n]*(?:\r?\n|$)/m, '');
+  fs.writeFileSync(crPath, cr);
+}
+
+function plan2Project() {
+  const root = makeTempRepo({ sdlc: false });
+  initProject(root, { name: 'Deneme', testCommand: 'npm test' });
+  stripDesignAdditions(root);
+  git(root, 'add', '-A');
+  git(root, 'commit', '-m', 'plan 2 hali');
+  git(root, 'checkout', '-b', 'cr/001-upgrade');
+  return root;
+}
+
+test('CLI init --upgrade: tasarım dosyaları, CLAUDE.md, CR şablonu ve frontendPaths eklenir; idempotent', () => {
+  const root = plan2Project();
+  const r = sdlc(root, 'init', '--upgrade');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout).updated.sort(), [...DESIGN_UPGRADE_FILES].sort());
+
+  const tasarim = fs.readFileSync(path.join(root, 'docs', 'design', 'tasarim.md'), 'utf8');
+  assert.equal(parseDesign(tasarim).exists, false, 'kopyalanan tasarim.md şablon olmalı');
+  assert.equal(fs.readFileSync(path.join(root, 'docs', 'design', 'ornekler', '.gitkeep'), 'utf8'), '');
+
+  const claude = fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8');
+  assert.ok(claude.indexOf('## Tasarım kuralları') > claude.indexOf('@docs/sdlc/lessons.md'), 'blok derslerden sonra olmalı');
+  assert.match(claude, /^@docs\/design\/kurallar\.md$/m);
+  const lines = claude.split('\n');
+  assert.equal(lines.indexOf(DESIGN_RULE_2) - 1, lines.indexOf(DESIGN_RULE_1), 'iki kural bitişik ve sırayla olmalı');
+  assert.equal(lines.findLastIndex((l) => l.startsWith('- ')), lines.indexOf(DESIGN_RULE_2), 'kurallar son madde olmalı');
+
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, '.sdlc', 'config.json'), 'utf8')).frontendPaths, []);
+  assert.equal(readDesignApproval(fs.readFileSync(path.join(root, 'docs', 'analysis', 'cr', '_SABLON.md'), 'utf8')), 'Gerekmiyor');
+
+  const snapshot = new Map(DESIGN_UPGRADE_FILES.map((f) => [f, fs.readFileSync(path.join(root, ...f.split('/')), 'utf8')]));
+  const again = sdlc(root, 'init', '--upgrade');
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(JSON.parse(again.stdout), { updated: [] });
+  for (const [f, text] of snapshot) assert.equal(fs.readFileSync(path.join(root, ...f.split('/')), 'utf8'), text, f);
+});
+
+test('CLI init --upgrade: mevcut frontendPaths ve kullanıcı tasarım dosyası korunur', () => {
+  const root = plan2Project();
+  const cfgPath = path.join(root, '.sdlc', 'config.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  cfg.frontendPaths = ['web/'];
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n');
+
+  fs.mkdirSync(path.join(root, 'docs', 'design'), { recursive: true });
+  const tasarimPath = path.join(root, 'docs', 'design', 'tasarim.md');
+  const own = '# Bizim tasarım\n\nKaynak: Mevcut koddan çıkarıldı\nDurum: Taslak\n\nÖzel içerik korunmalı.\n';
+  fs.writeFileSync(tasarimPath, own);
+
+  const r = sdlc(root, 'init', '--upgrade');
+  assert.equal(r.status, 0, r.stderr);
+  const updated = JSON.parse(r.stdout).updated;
+  assert.ok(!updated.includes('docs/design/tasarim.md'), 'kullanıcı tasarım dosyası ezilmemeli');
+  assert.ok(!updated.includes('.sdlc/config.json'), 'mevcut frontendPaths değiştirilmemeli');
+  assert.equal(fs.readFileSync(tasarimPath, 'utf8'), own);
+  assert.deepEqual(JSON.parse(fs.readFileSync(cfgPath, 'utf8')).frontendPaths, ['web/']);
+  assert.equal(parseDesign(own).exists, true);
+});
+
+test('CLI init --upgrade: Durum satırı olmayan özel CR şablonu atlanır, config yine yükseltilir', () => {
+  const root = plan2Project();
+  const crPath = path.join(root, 'docs', 'analysis', 'cr', '_SABLON.md');
+  const custom = '# Özel CR şablonu\n\nAmaç: ekibin kendi şablonu, Durum satırı yok.\n';
+  fs.writeFileSync(crPath, custom);
+
+  const cfgPath = path.join(root, '.sdlc', 'config.json');
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  delete cfg.deploy;
+  delete cfg.frontendPaths;
+  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2) + '\n');
+
+  const r = sdlc(root, 'init', '--upgrade');
+  assert.equal(r.status, 0, r.stderr);
+  const updated = JSON.parse(r.stdout).updated;
+  assert.ok(updated.includes('.sdlc/config.json'), 'config adımı CR şablonundan önce çalışmalı');
+  assert.ok(!updated.includes('docs/analysis/cr/_SABLON.md'), 'CR şablonu updated listesine girmemeli');
+  assert.equal(fs.readFileSync(crPath, 'utf8'), custom, 'CR şablonu değişmemeli');
+
+  const next = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  assert.deepEqual(next.frontendPaths, []);
+  assert.deepEqual(next.deploy, { host: null, user: 'deploy', service: 'web', port: 8080 });
+
+  const again = sdlc(root, 'init', '--upgrade');
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(JSON.parse(again.stdout), { updated: [] });
+});
+
+test('CLI init --upgrade: CRLF CR şablonunda Tasarım onayı satırı CRLF ile eklenir', () => {
+  const root = plan2Project();
+  const crPath = path.join(root, 'docs', 'analysis', 'cr', '_SABLON.md');
+  fs.writeFileSync(crPath, fs.readFileSync(crPath, 'utf8').replace(/\r?\n/g, '\r\n'));
+
+  const r = sdlc(root, 'init', '--upgrade');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(JSON.parse(r.stdout).updated.includes('docs/analysis/cr/_SABLON.md'));
+  const cr = fs.readFileSync(crPath, 'utf8');
+  assert.ok(cr.includes('Durum: Taslak\r\nTasarım onayı: Gerekmiyor\r\n'), 'satır Durum altına CRLF ile eklenmeli');
+  assert.ok(!/(^|[^\r])\n/.test(cr), 'tek başına LF kalmamalı');
+});
+
+test("CLI init --upgrade: lessons satırı olmayan CLAUDE.md'de tasarım bloğu dosya sonuna eklenir", () => {
+  const root = plan2Project();
+  const claudePath = path.join(root, 'CLAUDE.md');
+  const kept = fs
+    .readFileSync(claudePath, 'utf8')
+    .split('\n')
+    .filter((l) => l.trim() !== '@docs/sdlc/lessons.md');
+  fs.writeFileSync(claudePath, kept.join('\n'));
+
+  const r = sdlc(root, 'init', '--upgrade');
+  assert.equal(r.status, 0, r.stderr);
+  const claude = fs.readFileSync(claudePath, 'utf8');
+  assert.ok(!claude.includes('@docs/sdlc/lessons.md'));
+  assert.ok(claude.trimEnd().endsWith('@docs/design/kurallar.md'), 'blok dosya sonunda olmalı');
+  const lines = claude.split('\n');
+  const header = lines.indexOf('## Tasarım kuralları');
+  assert.ok(header >= 0, 'tasarım bloğu başlığı yok');
+  assert.ok(lines.findLastIndex((l) => l.startsWith('- ')) < header, 'blok çalışma kurallarından sonra olmalı');
+});
+
+test('CLI init --upgrade: CRLF CLAUDE.md satır sonlarını korur', () => {
+  const root = plan2Project();
+  const claudePath = path.join(root, 'CLAUDE.md');
+  fs.writeFileSync(claudePath, fs.readFileSync(claudePath, 'utf8').replace(/\n/g, '\r\n'));
+
+  const r = sdlc(root, 'init', '--upgrade');
+  assert.equal(r.status, 0, r.stderr);
+  const claude = fs.readFileSync(claudePath, 'utf8');
+  assert.ok(claude.includes('## Tasarım kuralları\r\n'), 'blok başlığı CRLF ile bitmeli');
+  assert.ok(claude.includes('@docs/design/kurallar.md\r\n'), 'kural referansı CRLF ile bitmeli');
+  assert.ok(claude.includes(`${DESIGN_RULE_1}\r\n`), 'birinci kural CRLF ile bitmeli');
+  assert.ok(claude.includes(`${DESIGN_RULE_2}\r\n`), 'ikinci kural CRLF ile bitmeli');
+  assert.ok(!/(^|[^\r])\n/.test(claude), 'tek başına LF kalmamalı');
 });

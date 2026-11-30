@@ -20,7 +20,10 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
 ## Adımlar
 
 1. İsteği anla. Eksik bilgi varsa kısa, tek seferde birkaç soru sor. Kısa bir başlık belirle.
-2. `node "<eklenti>/bin/sdlc.mjs" new-cr --title "<başlık>"` çalıştır. Çıktıda `number` (NNN), `branch` ve
+2. İstek ekranlara (ön yüze) dokunuyorsa önce `node "<eklenti>/bin/sdlc.mjs" design-status` çalıştır:
+   `frontendCode` `true` (ya da `frontendPaths` boş ama ön yüz dosyaları görünüyor) ve `design.exists`
+   `false` ise önce `ui-design` (Kip 2: mevcut ön yüzden tasarım çıkarma) ile tasarımı onaylatıp ana sürüme al, sonra bu adıma dön.
+   `node "<eklenti>/bin/sdlc.mjs" new-cr --title "<başlık>"` çalıştır. Çıktıda `number` (NNN), `branch` ve
    `docPath` gelir. Kaydedilmemiş değişiklik hatası gelirse kullanıcıya sor; onun onayıyla bunları ya mevcut
    CR branch'inde commit et ya da `git stash` ile kenara koy. main üzerinde asla commit etme.
    "Bu projede henüz iş analizi yok" hatası gelirse bunu aşmaya çalışma: `sdlc` skill'ine dön; yeni ürün ise
@@ -32,6 +35,7 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
    - `docs/analysis/cr/` altında konusu veya etkilediği modüller bu istekle örtüşen her önceki CR
      (emin değilsen hepsini oku; `_SABLON.md` hariç),
    - `docs/sdlc/lessons.md` (projeye özel dersler; hepsine uy),
+   - `docs/design/tasarim.md` ve `docs/design/kurallar.md` (ön yüzün görünümü ve tasarım kuralları; hepsine uy),
    - mevcut durumu doğru anlatmak için ilgili kodu (yalnızca okuyarak).
 4. `docPath` dokümanının 11 bölümünün tamamını doldur; şablondaki yönlendirme cümlelerini kaldır:
    1. Özet ve iş ihtiyacı, 2. Paydaşlar, 3. Mevcut durum → hedef durum, 4. Kapsam ve kapsam dışı,
@@ -40,6 +44,14 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
    - `Durum: Taslak` satırına elle dokunma; durumu yalnızca SDLC aracı değiştirir.
    - Etki analizi (7): etkilenen süreç, modül, veri ve entegrasyonlar; ilişkili veya çakışan önceki CR'ları
      numarasıyla yaz (ör. "CR-012 ile aynı ekranı değiştiriyor"). Yoksa açıkça "İlişkili önceki CR yok." yaz.
+     Değişen veya yeni eklenen ön yüz ekranlarını da listele.
+   - Ekran tasarımı: istek örnek sayfası olmayan bir ekran türü getiriyorsa (rapor, dashboard, sihirbaz, takvim
+     vb.) veya kullanıcının görünümle ilgili özel bir isteği varsa dokümana "Ekranlar ve tasarım" notu ekle
+     (hangi ekran, neden yeni örnek gerekiyor) ve `node "<eklenti>/bin/sdlc.mjs" design-required` çalıştır.
+     Analiz onaylandıktan sonra, plandan önce bu ekranın örneği `ui-design` ile onaylatılır. Mevcut örneklere
+     benzeyen standart form, liste ve ayrıntı ekranlarında gerekmez. İstisna: `design-status` çıktısında
+     `design.exists` `false` ve `frontendCode` `false` ise ve istek ekran ekliyorsa (projenin ilk ekranları)
+     standart ekranlarda da notu ekle ve `design-required` çalıştır; tasarım `ui-design` ile önce kurulur.
    - Kabul kriterleri (8): her biri `AC-<NNN>-<NN>` kimlikli (NNN bu CR'ın numarası, NN 01'den artan),
      Given / When / Then biçiminde ve otomatik testle doğrulanabilir olmalı. "Hızlı", "kullanıcı dostu" gibi
      ölçülemeyen ifadeler yerine gözlenebilir sonuç yaz (ör. "Then fatura PDF olarak iner").
@@ -78,5 +90,7 @@ Sıra her zaman aynıdır (`sdlc` skill'iyle birebir): onay → `Geliştirmede` 
 2. CR dokümanını ve INDEX'i commit et (ör. `docs: CR-<NNN> onaylandı`), origin varsa
    `git push -u origin <branch>` ile gönder.
 3. Kullanıcıya analizin onaylandığını ve geliştirmeye geçildiğini söyle.
-4. `superpowers:writing-plans` ile plan yaz ve `sdlc` skill'indeki akışla devam et (TDD; her
+4. Plandan önce tasarım: `node "<eklenti>/bin/sdlc.mjs" design-status` çıktısında `cr.designApproval`
+   `Bekliyor` ise önce `ui-design` (Kip 3) ile yeni ekranın örneğini onaylat.
+5. `superpowers:writing-plans` ile plan yaz ve `sdlc` skill'indeki akışla devam et (TDD; her
    `AC-<NNN>-<NN>` kimliği en az bir testte geçmeli).

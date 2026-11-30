@@ -44,14 +44,18 @@ CR olur (`cr-analysis`). Projede zaten bir BRD veya CR varsa bu skill kullanılm
      kriterle karşılanmalı. "Hızlı", "kullanıcı dostu" gibi ölçülemeyen ifadeler yerine gözlenebilir sonuç
      yaz (ör. "Then öğrenci kayıt onayı e-postası alır").
    - Bilmediğin her şeyi tahmin etme; "Açık sorular" bölümüne yaz.
+   - Kullanıcı rollerinden ve süreçlerden ürünün ekranları (ön yüzü) olup olmadığını belirle. Varsa "Kısıtlar"
+     bölümüne "Ürünün bir kullanıcı arayüzü vardır." yaz; ekranların görünümü onaydan sonra `ui-design` ile
+     belirlenir.
 5. `docs/analysis/INDEX.md` içinde bu BRD'nin satırındaki son hücreye (Etkilenen modüller) planlanan
    modülleri kısaca yaz (ör. `Kayıt, Ödeme, Raporlar`); diğer hücrelere dokunma.
 6. Dokümanı ve `docs/analysis/INDEX.md` dosyasını commit et (ör. `docs: BRD-<NNN> analizi`). `git remote`
    çıktısında origin varsa `git push -u origin <branch>` ile gönder. Origin yoksa ekip arkadaşlarının bu
    çalışmayı göremeyeceğini bir kez hatırlat.
 7. Kullanıcıya kısa, sade bir özet sun: ürün ne işe yarayacak ve kimler kullanacak, ilk sürümde neler var ve
-   neler yok, kabul kriterleri günlük dille (kimlikleri parantezde), açık sorular. Sonra "Analizi onaylıyor
-   musunuz?" diye sor.
+   neler yok, kabul kriterleri günlük dille (kimlikleri parantezde), açık sorular. Ürünün ekranları varsa
+   onaydan sonra tarayıcıda açılan bir örnek sayfayla görünümü birlikte belirleyeceğinizi söyle. Sonra
+   "Analizi onaylıyor musunuz?" diye sor.
 
 ## Düzeltme
 
@@ -78,7 +82,10 @@ Sıra her zaman aynıdır (`sdlc` skill'iyle birebir): onay → `Geliştirmede` 
 2. BRD dokümanını ve INDEX'i commit et (ör. `docs: BRD-<NNN> onaylandı`), origin varsa
    `git push -u origin <branch>` ile gönder.
 3. Kullanıcıya analizin onaylandığını ve geliştirmeye geçildiğini söyle.
-4. `superpowers:writing-plans` ile plan yaz ve `sdlc` skill'indeki akışla devam et (TDD; her
+4. Plandan önce tasarım: BRD'nin Kısıtlar bölümünde "Ürünün bir kullanıcı arayüzü vardır." yazıyorsa ve
+   `node "<eklenti>/bin/sdlc.mjs" design-status` çıktısında `design.status` `Onaylandı` değilse önce
+   `ui-design` (Kip 1) ile tasarımı onaylat.
+5. `superpowers:writing-plans` ile plan yaz ve `sdlc` skill'indeki akışla devam et (TDD; her
    `AC-<NNN>-<NN>` kimliği en az bir testte geçmeli).
 
 ## Birleştirmeden sonra

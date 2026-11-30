@@ -22,6 +22,9 @@ Dersler `docs/sdlc/lessons.md` dosyasında tutulur; proje `CLAUDE.md` dosyası b
 
 ## Adımlar
 
+Görünüm veya kullanım geri bildirimi ("düğmeler çok küçük", "tarih şöyle görünsün", "bu menü kafa
+karıştırıyor") bu skill'de değil, `ui-design` skill'inde işlenir. Analiz ve test hataları burada kalır.
+
 0. Nerede olduğunu kontrol et: `node "<eklenti>/bin/sdlc.mjs" status`.
    - Ana sürüm (main) üzerindeysen hiçbir dosyaya dokunmadan önce ayrı bir geri bildirim CR'ı aç:
      `node "<eklenti>/bin/sdlc.mjs" new-cr --title "Geri bildirim: <kısa konu>"`. main'de commit yapılamaz.

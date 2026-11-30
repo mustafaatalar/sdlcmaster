@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { makeTempRepo } from './helpers.mjs';
-import { findProjectRoot, loadConfig, projectSlug } from '../lib/config.mjs';
+import { findProjectRoot, loadConfig, projectSlug, validateFrontendPaths } from '../lib/config.mjs';
 
 function writeConfig(root, content) {
   fs.mkdirSync(path.join(root, '.sdlc'), { recursive: true });
@@ -31,7 +31,7 @@ test('loadConfig varsayılanları doldurur', () => {
   writeConfig(root, { name: 'x', testCommand: 'npm test' });
   assert.deepEqual(loadConfig(root), {
     name: 'x', domain: null, testCommand: 'npm test', acceptanceCommand: null,
-    testPaths: ['tests'], healthPath: '/', deploy: { host: null, user: 'deploy', service: 'web', port: 8080 },
+    testPaths: ['tests'], healthPath: '/', frontendPaths: [], deploy: { host: null, user: 'deploy', service: 'web', port: 8080 },
   });
 });
 
@@ -143,4 +143,48 @@ test('loadConfig: deploy.user biçimi denetlenir', () => {
 
 test('projectSlug: ad slug\'a çevrilir', () => {
   assert.equal(projectSlug({ name: 'Yelken Eğitim' }), 'yelken-egitim');
+});
+
+test('validateFrontendPaths geçerli listeleri kabul eder', () => {
+  assert.deepEqual(validateFrontendPaths([]), []);
+  assert.deepEqual(validateFrontendPaths(['src/web/', 'frontend/']), ['src/web/', 'frontend/']);
+});
+
+test('validateFrontendPaths geçersiz değerleri reddeder', () => {
+  for (const value of [
+    'src/',
+    ['src'],
+    ['/abs/'],
+    ['a/../b/'],
+    ['docs/'],
+    ['docs/design/'],
+    ['.sdlc/'],
+    [''],
+    [1],
+    ['C:/x/'],
+  ]) {
+    assert.throws(
+      () => validateFrontendPaths(value),
+      (e) => e.message.startsWith('.sdlc/config.json: "frontendPaths"'),
+      `reddedilmeliydi: ${JSON.stringify(value)}`,
+    );
+  }
+});
+
+test('loadConfig: frontendPaths yokken boş liste', () => {
+  const root = tempDir();
+  writeConfig(root, baseCfg);
+  assert.deepEqual(loadConfig(root).frontendPaths, []);
+});
+
+test('loadConfig: geçerli frontendPaths korunur', () => {
+  const root = tempDir();
+  writeConfig(root, { ...baseCfg, frontendPaths: ['src/web/'] });
+  assert.deepEqual(loadConfig(root).frontendPaths, ['src/web/']);
+});
+
+test('loadConfig: geçersiz frontendPaths hata fırlatır', () => {
+  const root = tempDir();
+  writeConfig(root, { ...baseCfg, frontendPaths: ['docs/'] });
+  assert.throws(() => loadConfig(root), /frontendPaths/);
 });

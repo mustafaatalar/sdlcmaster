@@ -133,3 +133,36 @@ Sonuç: Bekliyor (Windows)
   satırında kullanıcının Türkçe adı bozulmadan görünür; `--by` değeri kabuktan doğru geçer.
 
 Sonuç: Bekliyor (Windows)
+
+## Senaryo 15: Yeni ürün: tarayıcıda örnek sayfa ve düzeltme döngüsü
+
+- Boş bir projede ekranları olan bir ürün için BRD yazdırın ve onaylayın (ör. `Kurs kayıtlarını tutan bir web uygulaması istiyorum.`). BRD'nin "Kısıtlar" bölümünde "Ürünün bir kullanıcı arayüzü vardır." yazdığını görün.
+- Claude plan yazmadan önce klasör adı söylemeden ekranların ayrı bir yerde tutulacağını söyler (arka planda `sdlc design-paths --set` çalışır), görünümle ilgili her mesajda tek soru sorar ve hangi ekranın örnek olacağını söyler. Ardından `Butonları daha büyük yap.` gibi bir yorum yazın, sonra `Tamam.` ve en son `Tasarımı onaylıyorum.` yazın.
+- Beklenen görünür sonuç: `docs/design/tasarim.md` (durum `Taslak`) ve `docs/design/ornekler/` altında tek dosyalık, internetsiz açılan, gerçekçi Türkçe veri içeren bir örnek sayfa oluşur; sayfa varsayılan tarayıcıda kendiliğinden açılır (açılamazsa Claude dosya yolunu verip "Bu dosyayı tarayıcınızda açın" der). Her yorumdan sonra sayfa ve `tasarim.md` güncellenir, geri bildirim geçmişine satır eklenir, genel bir kural çıkıyorsa `docs/design/kurallar.md`'ye yazılır ve sayfa yeniden açılır. Tasarım onaylanmadan ön yüz klasörüne dosya yazma "Bu projede ön yüz tasarımı henüz onaylanmadı." mesajıyla engellenir. "Tamam" cevabında Claude onayı açıkça sorar; "onaylıyorum" sonrası `sdlc design-approve` çalışır, `tasarim.md`'de durum `Onaylandı`, onaylayan ve tarih görünür ve plan yazılır.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
+
+## Senaryo 16: Mevcut ön yüzden tasarım çıkarma CR'ı
+
+- Plan 1/2 ile kurulmuş, ekranları olan ve henüz yükseltilmemiş bir projede (`docs/design/` yok, `CLAUDE.md`'de `@docs/design/kurallar.md` yok, `frontendPaths` ayarı yok) Claude'a yazın: `Sipariş listesine bir filtre ekleyelim.`
+- Beklenen görünür sonuç: Claude önce ayrı bir "Tasarım: mevcut ön yüz" CR'ı açar ve `sdlc design-init` ile tasarım şablonlarını ekler; ön yüz kodunu yalnız okuyarak `tasarim.md` (kaynak: mevcut koddan çıkarıldı) ve `kurallar.md` yazar, gözlediği tutarsızlıkları düzeltmeden "Tutarsızlıklar" başlığı altında listeler. CR'ın kabul kriteri bölümünde "Bu CR kod değiştirmez; otomatik kabul kriteri yoktur." yazar. Sade bir özet sunup açık onay ister; tek onayla analiz ve tasarım birlikte onaylanır. Onaydan sonra aynı CR'da `sdlc init --upgrade` (`CLAUDE.md`'ye tasarım kuralları bölümü, CR şablonuna `Tasarım onayı` satırı) ve `sdlc design-paths --set` çalışır; commit engellenmez ve CR ana sürüme birleştirilir. Ardından asıl istek için yeni bir CR açılır ve bu CR tasarım dosyalarını taşır.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
+
+## Senaryo 17: CR'da dashboard
+
+- Onaylı tasarımı olan bir projede Claude'a yazın: `Yöneticiler için aylık satışları gösteren bir dashboard ekranı istiyorum.`
+- Beklenen görünür sonuç: CR analizinde "Ekranlar ve tasarım" notu yer alır ve CR dokümanında `Tasarım onayı: Bekliyor` görünür. Analiz onaylandıktan sonra, plan yazılmadan önce Claude mevcut tasarıma uyan `docs/design/ornekler/<NNN>-<ad>.html` örneğini yazıp tarayıcıda açar. Örnek onaylanmadan ön yüz dosyasına yazma "Bu CR'daki yeni ekranın örnek sayfası henüz onaylanmadı (sdlc:ui-design)." mesajıyla engellenir. Açık onaydan sonra CR'da `Tasarım onayı: Onaylandı` olur, örnek `tasarim.md`'nin örnek sayfalar listesine eklenir; planda "örnek sayfadaki ekranla karşılaştır" adımı bulunur ve önizlemede Claude ekranın örnekle aynı olup olmadığını sorar.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
+
+## Senaryo 18: Görünüm geri bildirimi
+
+- Ana sürümdeyken Claude'a yazın: `Tablolarda tarihler GG.AA.YYYY biçiminde görünsün.`
+- Beklenen görünür sonuç: Claude önce bir "Geri bildirim: ..." CR'ı açar; `tasarim.md`'yi günceller ve geri bildirim geçmişine satır ekler, `sdlc design-rule` ile `docs/design/kurallar.md`'ye tarih, kişi, bağlam ve kural içeren bir kayıt yazar, etkilenen örnek sayfaları günceller. Mevcut ekran kodunun da değişmesi gerekiyorsa bunu CR'ın analiz ve onay akışıyla yapar. Sonunda "Bundan sonra bu projede şunu uygulayacağım: <kural>." der. Yeni bir oturumda kural Claude'a yüklenir.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
