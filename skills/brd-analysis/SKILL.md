@@ -76,7 +76,7 @@ CR olur (`cr-analysis`). Projede zaten bir BRD veya CR varsa bu skill kullanılm
 
 ## Geliştirmeye geçiş
 
-Sıra her zaman aynıdır (`sdlc` skill'iyle birebir): onay → `Geliştirmede` → kaydet ve gönder → plan → TDD.
+Sıra her zaman aynıdır (`sdlc` skill'iyle birebir): onay → `Geliştirmede` → kaydet ve gönder → plan → TDD → kod incelemesi.
 
 1. `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede` çalıştır.
 2. BRD dokümanını ve INDEX'i commit et (ör. `docs: BRD-<NNN> onaylandı`), origin varsa

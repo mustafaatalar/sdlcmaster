@@ -84,7 +84,7 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
 
 ## Geliştirmeye geçiş
 
-Sıra her zaman aynıdır (`sdlc` skill'iyle birebir): onay → `Geliştirmede` → kaydet ve gönder → plan → TDD.
+Sıra her zaman aynıdır (`sdlc` skill'iyle birebir): onay → `Geliştirmede` → kaydet ve gönder → plan → TDD → kod incelemesi.
 
 1. `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede` çalıştır.
 2. CR dokümanını ve INDEX'i commit et (ör. `docs: CR-<NNN> onaylandı`), origin varsa

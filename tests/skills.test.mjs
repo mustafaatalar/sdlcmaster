@@ -342,3 +342,21 @@ test('eski projeler: ui-design design-init ve onaydan sonra init --upgrade; cr-a
   assert.ok(init.includes('## Tasarım kuralları') && init.includes('@docs/design/kurallar.md'));
   assert.ok(init.includes('*.vue') && init.includes('daha dar önek'));
 });
+
+test('sdlc: birleştirmeden önce zorunlu kod incelemesi; sıra satırları kod incelemesiyle biter', () => {
+  const md = skill('sdlc');
+  for (const s of [
+    'Kod incelemesi (zorunlu, birleştirmeden önce)',
+    'superpowers:requesting-code-review',
+    'git diff main...HEAD',
+    'en fazla 3 tur',
+    'Yalnızca `docs/` değiştiyse (kod yoksa) bu adım atlanır.',
+    '5. adımdaki kod incelemesi yapılmadıysa önce onu yap',
+  ]) {
+    assert.ok(md.includes(s), `sdlc "${s}" içermeli`);
+  }
+  for (const name of ['sdlc', 'brd-analysis', 'cr-analysis']) {
+    assert.ok(skill(name).includes('plan → TDD → kod incelemesi'), `${name} sıra satırı kod incelemesiyle bitmeli`);
+  }
+  assert.ok(md.indexOf('Kod incelemesi (zorunlu') < md.indexOf('6. Analiz onaylı'), 'kod incelemesi birleştirme adımından önce gelmeli');
+});
