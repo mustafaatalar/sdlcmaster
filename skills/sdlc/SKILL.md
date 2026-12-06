@@ -56,7 +56,7 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
 3. Aktif bir işte yarım iş varsa önce onu ne yapacağını sor (bitirelim mi, kenara mı koyalım). Yeni bir iş
    açmak için çalışma klasöründe kaydedilmemiş değişiklik olmamalı.
 4. Aktif işin durumuna göre (`cr/` ve `brd/` branch'lerinde aynı; sıra her zaman: onay → `Geliştirmede` →
-   kaydet ve gönder → plan → TDD). Aşağıda "analiz skill'i" `cr.kind` `brd` ise `brd-analysis`, `cr` ise
+   kaydet ve gönder → plan → TDD → kod incelemesi). Aşağıda "analiz skill'i" `cr.kind` `brd` ise `brd-analysis`, `cr` ise
    `cr-analysis` demektir:
    - `Taslak` → analiz skill'inin onay döngüsüne devam et. Onay olmadan kod yazma.
    - `Onaylandı` → `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede` çalıştır, analiz dokümanını
@@ -87,13 +87,21 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
      BRD'de bu adım yoktur: baseline birleştirmeden sonra BRD'den türetilir (6. adım).
    - Kalan tüm değişiklikleri (baseline dahil) commit et ve origin varsa `git push -u origin <branch>` ile
      gönder. Birleştirme yalnızca çalışma klasörü temizken yapılabilir.
-   - Kullanıcıya sade Türkçe rapor ver: ne yapıldı, hangi kabul kriterleri testle doğrulandı, sonuç.
+   - Kod incelemesi (zorunlu, birleştirmeden önce): `superpowers:requesting-code-review` ile branch'in
+     `main`'den bu yana tüm değişikliğini (`git diff main...HEAD`) ayrı bir inceleme ajanına incelet.
+     İnceleyici analiz dokümanına (kapsam, kabul kriterleri), ön yüz değiştiyse `docs/design/kurallar.md`
+     ve `tasarim.md`'ye, `docs/sdlc/lessons.md`'ye ve güvenliğe göre bakar. Kritik ve önemli bulguları
+     düzelt, testleri yeniden çalıştır, commit et, push et ve düzeltmeleri yeniden incelet; en fazla 3 tur.
+     Kapanmayan bulgu kalırsa birleştirme önerme: kullanıcıya sade dille anlat ve ne yapılacağını sor.
+     Küçük bulgular rapora not olarak girer. Yalnızca `docs/` değiştiyse (kod yoksa) bu adım atlanır.
+   - Kullanıcıya sade Türkçe rapor ver: ne yapıldı, hangi kabul kriterleri testle doğrulandı, kod
+     incelemesinin sonucu (temiz ya da neler düzeltildi), sonuç.
    - "Bilgisayarında açayım mı?" diye sor (önizleme önerilir, zorunlu değildir). İsterse `deploy` skill'ine
      geç ve önizlemeyi çalıştır; istemezse doğrudan birleştirmeye geçilebilir.
      Ekranlar değiştiyse önizlemede "Ekran örnek sayfayla aynı mı?" diye sor.
 6. Analiz onaylı ve geliştirme bitmişken kullanıcı açıkça "onaylıyorum", "birleştir" veya "deploy et" derse:
-   `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır. "Tamam", "olur" gibi belirsiz cevaplarda "Ana sürüme
-   birleştireyim mi?" diye açıkça sor; onayı kendin çıkarma. Komut ana sürümü günceller, birleştirir, testleri
+   `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır (5. adımdaki kod incelemesi yapılmadıysa önce onu yap).
+   "Tamam", "olur" gibi belirsiz cevaplarda "Ana sürüme birleştireyim mi?" diye açıkça sor; onayı kendin çıkarma. Komut ana sürümü günceller, birleştirir, testleri
    yeniden çalıştırır (başarısızsa birleştirmeyi geri alır) ve remote varsa gönderir. Sonucu sade dille söyle.
    Birleştirme başarılıysa yerel önizleme açıksa durdur: `node "<eklenti>/bin/sdlc.mjs" preview --stop`.
    - "deploy et" dendiyse önce işin ana sürüme girip girmediğine bak: iş henüz birleştirilmediyse yukarıdaki
