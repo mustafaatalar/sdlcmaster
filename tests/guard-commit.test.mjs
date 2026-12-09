@@ -335,6 +335,14 @@ test('onay kapısı: bekliyor BF\'te kod commit -> 2, docs -> 0; gerekmedi -> 0'
   assert.equal(bash(ok, 'git add -A && git commit -m x').code, 0);
 });
 
+test('onay kapısı: tanınmayan Kullanıcı onayı değeri commit -> 2', () => {
+  const root = bfRepo('bf/012-a', { approval: 'Gerekiyor (ekran değişiyor)' });
+  write(root, 'src/a.js');
+  const r = bash(root, 'git add -A && git commit -m x');
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr, `${bfEditNeedsApprovalMsg('012')}\n`);
+});
+
 test('zincirde BF dalına geçip commit: ref\'teki doküman okunur', () => {
   const blocked = makeTempRepo();
   git(blocked, 'checkout', '-q', '-b', 'bf/012-a');

@@ -6,8 +6,10 @@ import { fileURLToPath } from 'node:url';
 import { makeTempRepo, git } from './helpers.mjs';
 import {
   BF_GUIDANCE, readUserApproval, userApprovalState, unfilledSections, markStarted, addApprover, everRequired,
+  hasApprover, hasStarter,
   BF_ONLY_MSG, bfAlreadyStartedMsg, bfNeedsApprovalMsg, bfUnfilledMsg, bfMergeNeedsApprovalMsg,
-  bfEditNeedsApprovalMsg, bfNotStartedMsg,
+  bfEditNeedsApprovalMsg, bfNotStartedMsg, bfInvalidApprovalLineMsg, bfNoApprovalNeededMsg, bfMergeNotStartedMsg,
+  bfDocMissingMsg,
 } from '../lib/bugfix.mjs';
 
 const TEMPLATE = fs.readFileSync(
@@ -36,10 +38,26 @@ test('userApprovalState: gerekmedi, bekliyor, onaylandı ve null; CRLF', () => {
   assert.equal(userApprovalState('Kullanıcı onayı: Gerekmiyor\n'), 'gerekmedi');
   assert.equal(userApprovalState('Kullanıcı onayı: Gerekiyor\n'), 'bekliyor');
   assert.equal(userApprovalState('Kullanıcı onayı: Gerekiyor\nOnaylayan: Ali\n'), 'onaylandı');
-  assert.equal(userApprovalState('# BF\n'), null);
+  assert.equal(userApprovalState(null), null);
   assert.equal(userApprovalState('Kullanıcı onayı: Gerekiyor\r\nOnaylayan: Ali\r\n'), 'onaylandı');
   assert.equal(userApprovalState('Kullanıcı onayı: Gerekiyor\r\nTarih: 2026-12-09\r\n'), 'bekliyor');
   assert.equal(userApprovalState('Kullanıcı onayı: Gerekmiyor\r\nOnaylayan: Ali\r\n'), 'gerekmedi');
+});
+
+test('userApprovalState: eksik veya tanınmayan değer Gerekiyor sayılır (kapalı kapı)', () => {
+  assert.equal(userApprovalState('# BF\n'), 'bekliyor');
+  assert.equal(userApprovalState('Kullanıcı onayı: Gerekiyor (ekran değişiyor)\n'), 'bekliyor');
+  assert.equal(userApprovalState('**Kullanıcı onayı:** Gerekmiyor\n'), 'bekliyor');
+  assert.equal(userApprovalState('Kullanıcı onayı: Belki\nOnaylayan: Ali\n'), 'onaylandı');
+});
+
+test('hasApprover/hasStarter: yalnız başlık bloğu; gövdedeki satırlar sayılmaz', () => {
+  assert.equal(hasApprover('Kullanıcı onayı: Gerekiyor\nOnaylayan: Ali\n'), true);
+  assert.equal(hasApprover('Kullanıcı onayı: Gerekiyor\nOnaylayan:   \n'), false);
+  assert.equal(hasApprover('Kullanıcı onayı: Gerekiyor\n\n## 1. Belirti\nOnaylayan: Ali\n'), false);
+  assert.equal(hasStarter('Durum: Taslak\nBaşlatan: Ali\n'), true);
+  assert.equal(hasStarter('Durum: Taslak\n\n## 1. Belirti\nBaşlatan: Ali\n'), false);
+  assert.equal(userApprovalState('Kullanıcı onayı: Gerekiyor\n\n## 1. Belirti\nOnaylayan: Ali\n'), 'bekliyor');
 });
 
 test('unfilledSections: şablonda 4, 5 ve 6 doldurulmamış', () => {
@@ -133,6 +151,33 @@ test('everRequired: git hatasında fırlatmaz, false döner', () => {
   assert.equal(everRequired(root, 'yok-boyle-branch', 'docs/analysis/bf/BF-012-x.md'), false);
 });
 
+test('everRequired: ek açıklamalı Gerekiyor da kilidi açar', () => {
+  const root = makeTempRepo();
+  const rel = 'docs/analysis/bf/BF-012-x.md';
+  git(root, 'checkout', '-q', '-b', 'bf/012-x');
+  writeBfDoc(root, rel, 'Gerekiyor (ekran değişiyor)');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'gerekiyor');
+  writeBfDoc(root, rel, 'Gerekmiyor');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'gerekmiyor');
+  assert.equal(everRequired(root, 'bf/012-x', rel), true);
+});
+
+test('everRequired: color.ui always iken de kilidi görür (renk kodları ayıklanır)', () => {
+  const root = makeTempRepo();
+  git(root, 'config', 'color.ui', 'always');
+  const rel = 'docs/analysis/bf/BF-012-x.md';
+  git(root, 'checkout', '-q', '-b', 'bf/012-x');
+  writeBfDoc(root, rel, 'Gerekiyor');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'gerekiyor');
+  writeBfDoc(root, rel, 'Gerekmiyor');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'gerekmiyor');
+  assert.equal(everRequired(root, 'bf/012-x', rel), true);
+});
+
 test('BF mesajları birebir', () => {
   assert.equal(BF_ONLY_MSG, "bf-start yalnızca bir hata düzeltme (BF) branch'inde çalışır.");
   assert.equal(bfAlreadyStartedMsg('012', 'Onaylandı'), 'BF-012 zaten başlatılmış (durum: Onaylandı).');
@@ -146,4 +191,11 @@ test('BF mesajları birebir', () => {
     "BF-012 ekranı veya kullanım sürecini değiştiriyor; koda devam etmeden önce kullanıcının onayı gerekiyor ('sdlc approve').");
   assert.equal(bfNotStartedMsg('012'),
     "BF-012 henüz başlatılmadı. Kök neden ve çözüm yazılıp 'sdlc bf-start' (onay gerekiyorsa 'sdlc approve') çalıştırılmadan kod yazılamaz.");
+  assert.equal(bfInvalidApprovalLineMsg('012'),
+    'BF-012 dokümanındaki "Kullanıcı onayı:" satırı eksik veya geçersiz; değeri yalnız Gerekmiyor ya da Gerekiyor olabilir.');
+  assert.equal(bfNoApprovalNeededMsg('012'),
+    "BF-012 ekranı veya kullanım sürecini değiştirmiyor; onay gerekmez, düzeltmeye 'sdlc bf-start' ile başlanır.");
+  assert.equal(bfMergeNotStartedMsg('012'),
+    "BF-012 henüz başlatılmadı (durum: Taslak). Önce 'sdlc bf-start' (onay gerekiyorsa 'sdlc approve') çalıştırın.");
+  assert.equal(bfDocMissingMsg('012'), 'BF-012 dokümanı bulunamadı (docs/analysis/bf/).');
 });

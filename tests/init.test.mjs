@@ -447,3 +447,18 @@ test('upgradeProject: var olan değiştirilmiş BF şablonuna dokunmaz', () => {
   assert.ok(!r.updated.includes(BF_TEMPLATE), 'mevcut BF şablonu güncellenmemeli');
   assert.equal(fs.readFileSync(bfPath, 'utf8'), custom);
 });
+
+test('upgradeProject: sdlc:bugfix geçen düzenlenmiş satır varken kural çoğaltılmaz', () => {
+  const root = oldProjectWithoutBugfix();
+  const claudePath = path.join(root, 'CLAUDE.md');
+  const custom = '- Hatalar için sdlc:bugfix kullanılır (ekibin kendi cümlesi).';
+  const lines = fs.readFileSync(claudePath, 'utf8').split('\n');
+  lines.splice(lines.findLastIndex((l) => l.startsWith('- ')) + 1, 0, custom);
+  fs.writeFileSync(claudePath, lines.join('\n'));
+
+  const r = upgradeProject(root);
+  assert.ok(!r.updated.includes('CLAUDE.md'), 'CLAUDE.md değişmemeli');
+  const text = fs.readFileSync(claudePath, 'utf8');
+  assert.equal((text.match(/sdlc:bugfix/g) || []).length, 1, 'ikinci bugfix satırı eklenmemeli');
+  assert.ok(text.includes(custom), 'kullanıcı cümlesi korunmalı');
+});

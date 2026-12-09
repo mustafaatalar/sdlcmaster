@@ -85,3 +85,23 @@ test('approvalError: BF Taslak, bekliyor ve gerekmedi', () => {
   assert.equal(approvalError({ ...base, status: 'Geliştirmede', userApproval: 'gerekmedi' }), null);
   assert.equal(approvalError({ ...base, status: 'Onaylandı', userApproval: 'onaylandı' }), null);
 });
+
+test('crState/approvalError: BF\'te eksik veya tanınmayan onay satırı bekliyor sayılır', () => {
+  const root = makeTempRepo({ branch: 'bf/012-x' });
+  const dir = path.join(root, 'docs', 'analysis', 'bf');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'BF-012-x.md');
+
+  fs.writeFileSync(file, '# BF-012\n\nDurum: Geliştirmede\n');
+  let s = crState(root);
+  assert.equal(s.userApproval, 'bekliyor');
+  assert.equal(approvalError(s), bfEditNeedsApprovalMsg('012'));
+
+  fs.writeFileSync(file, '# BF-012\n\nDurum: Geliştirmede\nKullanıcı onayı: Gerekiyor (ekran değişiyor)\n');
+  s = crState(root);
+  assert.equal(s.userApproval, 'bekliyor');
+  assert.equal(approvalError(s), bfEditNeedsApprovalMsg('012'));
+
+  fs.writeFileSync(file, '# BF-012\n\nDurum: Geliştirmede\n**Kullanıcı onayı:** Gerekmiyor\n');
+  assert.equal(crState(root).userApproval, 'bekliyor');
+});

@@ -30,10 +30,16 @@ import {
   BF_ONLY_MSG,
   addApprover,
   bfAlreadyStartedMsg,
+  bfDocMissingMsg,
+  bfInvalidApprovalLineMsg,
   bfMergeNeedsApprovalMsg,
+  bfMergeNotStartedMsg,
   bfNeedsApprovalMsg,
+  bfNoApprovalNeededMsg,
   bfUnfilledMsg,
   everRequired,
+  hasApprover,
+  hasStarter,
   markStarted,
   readUserApproval,
   unfilledSections,
@@ -137,15 +143,10 @@ function requireCr(root, hint) {
   return { branch, ...cr };
 }
 
-// BF dokümanında onaylayan yazılmış mı (boş satır sayılmaz).
-function hasApprover(md) {
-  const m = /^Onaylayan:[ \t]*([^\r\n]*)$/m.exec(md);
-  return m !== null && m[1].trim() !== '';
-}
-
-// Etkin kullanıcı onayı: başlıktaki satır ya da dalın geçmişinde Gerekiyor (tek yönlü kilit).
+// Etkin kullanıcı onayı: yalnız tam `Gerekmiyor` ve kilitsizken false; diğer her durum (eksik/geçersiz
+// değer dahil) kapalı kapı gereği Gerekiyor sayılır.
 function effectiveUserApproval(root, { branch, docPath }, md) {
-  return readUserApproval(md) === 'Gerekiyor' || everRequired(root, branch, rel(root, docPath));
+  return readUserApproval(md) !== 'Gerekmiyor' || everRequired(root, branch, rel(root, docPath));
 }
 
 const itemId = (cr) => `${cr.prefix}-${cr.number}`;
@@ -321,7 +322,7 @@ function cmdApprove(_args, cwd) {
   const current = readStatus(md);
   // BF'te kapsam büyüyüp Gerekiyor'a geçen işte onay, durumu değiştirmeden Onaylayan yazar.
   if (cr.kind === 'bf' && current !== 'Taslak'
-    && /^Başlatan:/m.test(md) && !hasApprover(md) && effectiveUserApproval(root, cr, md)) {
+    && hasStarter(md) && !hasApprover(md) && effectiveUserApproval(root, cr, md)) {
     const approver = userName(root);
     if (!approver) fail(USER_NAME_MSG);
     const date = today();
@@ -333,6 +334,8 @@ function cmdApprove(_args, cwd) {
     return { kind: 'bf', number: cr.number, status: current, approver, date };
   }
   if (current !== 'Taslak') fail(`${itemId(cr)} zaten onaylı (durum: ${current ?? 'bilinmiyor'}).`);
+  // Onay gerekmeyen Taslak BF'te sahte bir onay kaydı oluşturulmaz.
+  if (cr.kind === 'bf' && !effectiveUserApproval(root, cr, md)) fail(bfNoApprovalNeededMsg(cr.number));
   const approver = userName(root);
   if (!approver) fail(USER_NAME_MSG);
   const date = updateCrDoc(root, cr, 'Onaylandı', { approver });
@@ -344,9 +347,11 @@ function cmdBfStart(_args, cwd) {
   const root = requireProject(cwd);
   const state = crState(root);
   if (state.kind !== 'bf') fail(BF_ONLY_MSG);
-  if (state.docPath !== null && state.status === null) fail('Dokümanda "Durum:" satırı bulunamadı.');
+  if (state.docPath === null) fail(bfDocMissingMsg(state.number));
+  if (state.status === null) fail('Dokümanda "Durum:" satırı bulunamadı.');
   if (state.status !== 'Taslak') fail(bfAlreadyStartedMsg(state.number, state.status ?? 'bilinmiyor'));
   const md = fs.readFileSync(state.docPath, 'utf8');
+  if (readUserApproval(md) === null) fail(bfInvalidApprovalLineMsg(state.number));
   if (effectiveUserApproval(root, state, md)) fail(bfNeedsApprovalMsg(state.number));
   if (unfilledSections(md).length > 0) fail(bfUnfilledMsg(state.number));
   const startedBy = userName(root);
@@ -378,6 +383,14 @@ function cmdSetStatus({ opts }, cwd) {
 function cmdStatus(_args, cwd) {
   const root = requireProject(cwd);
   const { branch, cr } = currentCr(root);
+  let userApproval = null;
+  if (cr && cr.kind === 'bf') {
+    const md = fs.readFileSync(cr.docPath, 'utf8');
+    // Tek yönlü kilidi de yansıt: etkin onay gerekiyor ama Onaylayan yoksa durum bekliyor'dur.
+    userApproval = effectiveUserApproval(root, { branch, docPath: cr.docPath }, md) && !hasApprover(md)
+      ? 'bekliyor'
+      : cr.userApproval;
+  }
   return {
     project: loadConfig(root).name,
     branch,
@@ -387,7 +400,7 @@ function cmdStatus(_args, cwd) {
       number: cr.number,
       docPath: rel(root, cr.docPath),
       status: cr.status,
-      ...(cr.kind === 'bf' ? { userApproval: cr.userApproval } : {}),
+      ...(cr.kind === 'bf' ? { userApproval } : {}),
     },
     design: readDesign(root),
   };
@@ -398,6 +411,7 @@ function cmdMerge(_args, cwd) {
   const { branch, ...cr } = requireCr(root, 'Birleştirme yalnızca bir CR, BRD veya BF branch\'inden yapılabilir.');
   const md = fs.readFileSync(cr.docPath, 'utf8');
   const status = readStatus(md);
+  if (cr.kind === 'bf' && status === 'Taslak') fail(bfMergeNotStartedMsg(cr.number));
   if (!APPROVED_STATUSES.includes(status)) {
     fail(`${itemId(cr)} onaylanmadan birleştirilemez (durum: ${status ?? 'bilinmiyor'}). Önce 'sdlc approve' çalıştırın.`);
   }

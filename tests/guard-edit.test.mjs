@@ -91,6 +91,21 @@ test('Gerekiyor + Onaylayan yok BF -> 2; onaylı BF -> 0', () => {
   assert.equal(edit(approved, path.join(approved, 'src', 'a.ts')).code, 0);
 });
 
+test('tanınmayan Kullanıcı onayı değeri (ek açıklamalı) kod düzenlemesini engeller', () => {
+  const root = bfRepo({ approval: 'Gerekiyor (ekran değişiyor)' });
+  const r = edit(root, path.join(root, 'src', 'a.ts'));
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr, `${bfEditNeedsApprovalMsg('012')}\n`);
+});
+
+test('gövdedeki Onaylayan satırı onay sayılmaz', () => {
+  const root = bfRepo({ approval: 'Gerekiyor' });
+  fs.appendFileSync(path.join(root, 'docs', 'analysis', 'bf', 'BF-012-x.md'), '\n## 1. Belirti\nOnaylayan: Veli\n');
+  const r = edit(root, path.join(root, 'src', 'a.ts'));
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr, `${bfEditNeedsApprovalMsg('012')}\n`);
+});
+
 test('Windows biçimli yol (yalnız win32) Taslak -> 2; POSIX ters eğik çizgili ad docs sayılmaz', () => {
   const root = crRepo('Taslak');
   if (process.platform === 'win32') {

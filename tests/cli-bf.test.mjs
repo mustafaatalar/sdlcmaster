@@ -6,7 +6,10 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeTempRepo, git } from './helpers.mjs';
 import { initProject } from '../lib/init.mjs';
-import { BF_GUIDANCE, BF_ONLY_MSG, bfAlreadyStartedMsg, bfUnfilledMsg, bfNeedsApprovalMsg, bfMergeNeedsApprovalMsg } from '../lib/bugfix.mjs';
+import {
+  BF_GUIDANCE, BF_ONLY_MSG, bfAlreadyStartedMsg, bfUnfilledMsg, bfNeedsApprovalMsg, bfMergeNeedsApprovalMsg,
+  bfInvalidApprovalLineMsg, bfNoApprovalNeededMsg, bfMergeNotStartedMsg, bfDocMissingMsg,
+} from '../lib/bugfix.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'sdlc.mjs');
 const sdlc = (cwd, ...args) => spawnSync('node', [BIN, ...args], { cwd, encoding: 'utf8' });
@@ -117,6 +120,51 @@ test('bf-start: BF dalı değilse BF_ONLY_MSG', () => {
   assert.equal(r.stderr.trim(), BF_ONLY_MSG);
 });
 
+test('bf-start: BF dalında doküman yoksa bfDocMissingMsg', () => {
+  const dir = project();
+  git(dir, 'checkout', '-q', '-b', 'bf/001-belgesiz');
+
+  const r = sdlc(dir, 'bf-start');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), bfDocMissingMsg('001'));
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'bf/001-belgesiz');
+});
+
+test('bf-start: Kullanıcı onayı satırı eksikse bfInvalidApprovalLineMsg', () => {
+  const dir = project();
+  const bf = json(sdlc(dir, 'new-bf', '--title', 'Onaysız Satır'));
+  fillBf(dir, bf.docPath);
+  write(dir, bf.docPath, read(dir, bf.docPath).replace(/^Kullanıcı onayı:.*\n/m, ''));
+
+  const r = sdlc(dir, 'bf-start');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), bfInvalidApprovalLineMsg('001'));
+});
+
+test('bf-start: ek açıklamalı onay değeri geçersiz sayılır', () => {
+  const dir = project();
+  const bf = json(sdlc(dir, 'new-bf', '--title', 'Ek Açıklama'));
+  fillBf(dir, bf.docPath);
+  write(dir, bf.docPath, read(dir, bf.docPath)
+    .replace(/^Kullanıcı onayı:.*$/m, () => 'Kullanıcı onayı: Gerekiyor (ekran değişiyor)'));
+
+  const r = sdlc(dir, 'bf-start');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), bfInvalidApprovalLineMsg('001'));
+});
+
+test('bf-start: kalın yazılmış **Kullanıcı onayı:** satırı geçersiz sayılır', () => {
+  const dir = project();
+  const bf = json(sdlc(dir, 'new-bf', '--title', 'Kalın Satır'));
+  fillBf(dir, bf.docPath);
+  write(dir, bf.docPath, read(dir, bf.docPath)
+    .replace(/^Kullanıcı onayı:.*$/m, () => '**Kullanıcı onayı:** Gerekmiyor'));
+
+  const r = sdlc(dir, 'bf-start');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), bfInvalidApprovalLineMsg('001'));
+});
+
 test('bf-start: şablon halindeki dokümanda bfUnfilledMsg; doküman değişmez', () => {
   const dir = project();
   const bf = json(sdlc(dir, 'new-bf', '--title', 'Boş Doküman'));
@@ -211,6 +259,19 @@ test('bf-start: Gerekiyor commit edilip Gerekmiyor yapılsa da bfNeedsApprovalMs
   assert.equal(r.stderr.trim(), bfNeedsApprovalMsg('001'));
 });
 
+test('bf-start: geçmişte ek açıklamalı Gerekiyor yazdıysa kilit açılır', () => {
+  const dir = project();
+  const bf = json(sdlc(dir, 'new-bf', '--title', 'Ek Açıklamalı Kilit'));
+  fillBf(dir, bf.docPath, { approval: 'Gerekiyor (ekran değişiyor)' });
+  commitAll(dir, 'gerekiyor');
+  setApproval(dir, bf.docPath, 'Gerekmiyor');
+  commitAll(dir, 'gerekmiyor');
+
+  const r = sdlc(dir, 'bf-start');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), bfNeedsApprovalMsg('001'));
+});
+
 test('merge: bf-start sonrası Gerekiyor yapılıp Gerekmiyor\'a çevrilse de bfMergeNeedsApprovalMsg; dal değişmez', () => {
   const dir = project();
   const bf = json(sdlc(dir, 'new-bf', '--title', 'Merge Kilidi'));
@@ -248,6 +309,18 @@ test('approve: Taslak Gerekiyor BF Onaylandı olur; set-status Geliştirmede ça
   assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BF-001 \| Onay \| Geliştirmede \|/);
 });
 
+test('approve: Taslak Gerekmiyor BF reddedilir, Onaylayan yazılmaz', () => {
+  const dir = project();
+  const bf = json(sdlc(dir, 'new-bf', '--title', 'Onay Gerekmez'));
+  fillBf(dir, bf.docPath);
+  const before = read(dir, bf.docPath);
+
+  const r = sdlc(dir, 'approve');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), bfNoApprovalNeededMsg('001'));
+  assert.equal(read(dir, bf.docPath), before);
+});
+
 test('approve: bf-start sonrası Gerekiyor olan BF durumu değişmez, Onaylayan yazılır; kod serbest', () => {
   const dir = project();
   const bf = json(sdlc(dir, 'new-bf', '--title', 'Kapsam Büyüdü'));
@@ -270,6 +343,22 @@ test('approve: bf-start sonrası Gerekiyor olan BF durumu değişmez, Onaylayan 
   assert.equal(status.cr.userApproval, 'onaylandı');
 });
 
+test('approve: gövdedeki Onaylayan onay sayılmaz; başlıktaki Başlatan ile kapsam onayı yazılır', () => {
+  const dir = project();
+  const bf = json(sdlc(dir, 'new-bf', '--title', 'Gövde Onaylayan'));
+  fillBf(dir, bf.docPath);
+  json(sdlc(dir, 'bf-start'));
+  setApproval(dir, bf.docPath, 'Gerekiyor');
+  write(dir, bf.docPath, `${read(dir, bf.docPath)}\n## 1. Belirti\nOnaylayan: Gövde\n`);
+
+  const r = json(sdlc(dir, 'approve'));
+  assert.equal(r.status, 'Geliştirmede');
+  assert.equal(r.approver, 'Test Kullanici');
+  const doc = read(dir, bf.docPath);
+  assert.match(doc, /^Onaylayan: Test Kullanici$/m);
+  assert.equal((doc.match(/^Onaylayan:/gm) || []).length, 2);
+});
+
 test('merge: kullanıcı onayı bekleyen Gerekiyor BF reddedilir', () => {
   const dir = project();
   const bf = json(sdlc(dir, 'new-bf', '--title', 'Onaysız Merge'));
@@ -281,6 +370,31 @@ test('merge: kullanıcı onayı bekleyen Gerekiyor BF reddedilir', () => {
   const r = sdlc(dir, 'merge');
   assert.equal(r.status, 1);
   assert.equal(r.stderr.trim(), bfMergeNeedsApprovalMsg('001'));
+  assert.equal(git(dir, 'branch', '--show-current').trim(), bf.branch);
+});
+
+test('merge: tanınmayan onay değeri (ek açıklamalı) birleştirmeyi engeller', () => {
+  const dir = project();
+  const bf = json(sdlc(dir, 'new-bf', '--title', 'Ek Açıklamalı Merge'));
+  fillBf(dir, bf.docPath);
+  json(sdlc(dir, 'bf-start'));
+  setApproval(dir, bf.docPath, 'Gerekiyor (ekran değişiyor)');
+  commitAll(dir, 'gerekiyor (ekran)');
+
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), bfMergeNeedsApprovalMsg('001'));
+  assert.equal(git(dir, 'branch', '--show-current').trim(), bf.branch);
+});
+
+test('merge: Taslak BF henüz başlatılmadı mesajıyla reddedilir', () => {
+  const dir = project();
+  const bf = json(sdlc(dir, 'new-bf', '--title', 'Taslak Merge'));
+  fillBf(dir, bf.docPath);
+
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), bfMergeNotStartedMsg('001'));
   assert.equal(git(dir, 'branch', '--show-current').trim(), bf.branch);
 });
 
@@ -310,6 +424,17 @@ test('status: BF userApproval gerekmedi, bekliyor ve onaylandı', () => {
 
   json(sdlc(dir, 'approve'));
   assert.equal(json(sdlc(dir, 'status')).cr.userApproval, 'onaylandı');
+});
+
+test('status: Gerekiyor commit edilip Gerekmiyor yapılsa da bekliyor (tek yönlü kilit)', () => {
+  const dir = project();
+  const bf = json(sdlc(dir, 'new-bf', '--title', 'Durum Kilidi'));
+  setApproval(dir, bf.docPath, 'Gerekiyor');
+  commitAll(dir, 'gerekiyor');
+  setApproval(dir, bf.docPath, 'Gerekmiyor');
+  commitAll(dir, 'gerekmiyor');
+
+  assert.equal(json(sdlc(dir, 'status')).cr.userApproval, 'bekliyor');
 });
 
 test('ac-check: BF dalında çalışır ve kind bf döner', () => {
