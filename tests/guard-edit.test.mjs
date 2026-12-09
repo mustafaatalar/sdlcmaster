@@ -5,6 +5,7 @@ import path from 'node:path';
 import { makeTempRepo, runHook, git } from './helpers.mjs';
 import { DESIGN_TEMPLATE_SENTENCE, DESIGN_NOT_APPROVED_MSG, SCREEN_NOT_APPROVED_MSG } from '../lib/design.mjs';
 import { NO_CR_MSG, notApprovedMsg } from '../lib/cr.mjs';
+import { bfEditNeedsApprovalMsg, bfNotStartedMsg, markStarted } from '../lib/bugfix.mjs';
 
 const HOOK = path.resolve('hooks/guard-edit.mjs');
 
@@ -18,12 +19,21 @@ function crRepo(status, branch = 'cr/001-x') {
   fs.writeFileSync(path.join(dir, 'CR-001-x.md'), `# CR-001\n\nDurum: ${status}\n`);
   return root;
 }
+function bfRepo({ status = 'Geliştirmede', approval = 'Gerekmiyor', approver = null, branch = 'bf/012-x' } = {}) {
+  const root = makeTempRepo({ branch });
+  const dir = path.join(root, 'docs', 'analysis', 'bf');
+  fs.mkdirSync(dir, { recursive: true });
+  const lines = ['# BF-012', '', `Durum: ${status}`, `Kullanıcı onayı: ${approval}`];
+  if (approver !== null) lines.push(`Onaylayan: ${approver}`);
+  fs.writeFileSync(path.join(dir, 'BF-012-x.md'), lines.join('\n') + '\n');
+  return root;
+}
 
 test('main üzerinde kod dosyası -> 2', () => {
   const root = makeTempRepo();
   const r = edit(root, path.join(root, 'src', 'a.ts'));
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /Kod değişikliği için önce bir CR \(ya da yeni projede BRD\) açılmalı \(sdlc new-cr \/ sdlc new-brd\)\./);
+  assert.equal(r.stderr, `${NO_CR_MSG}\n`);
 });
 
 test('main üzerinde docs dosyası -> 0', () => {
@@ -54,6 +64,31 @@ test('CR dokümanı yok -> 2 (onaysız mesajı)', () => {
   const r = edit(root, path.join(root, 'src', 'a.ts'));
   assert.equal(r.code, 2);
   assert.match(r.stderr, /CR-007 analizi henüz onaylanmadı/);
+});
+
+test('Taslak BF -> 2 ve başlatılmadı mesajı; docs serbest', () => {
+  const root = bfRepo({ status: 'Taslak' });
+  const r = edit(root, path.join(root, 'src', 'a.ts'));
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr, `${bfNotStartedMsg('012')}\n`);
+  assert.equal(edit(root, path.join(root, 'docs', 'not.md')).code, 0);
+});
+
+test('bf-start (markStarted) sonrası BF kod düzenlemesi serbest', () => {
+  const root = bfRepo({ status: 'Taslak' });
+  const docPath = path.join(root, 'docs', 'analysis', 'bf', 'BF-012-x.md');
+  fs.writeFileSync(docPath, markStarted(fs.readFileSync(docPath, 'utf8'), 'Ali', '2026-12-09'));
+  assert.equal(edit(root, path.join(root, 'src', 'a.ts')).code, 0);
+});
+
+test('Gerekiyor + Onaylayan yok BF -> 2; onaylı BF -> 0', () => {
+  const root = bfRepo({ approval: 'Gerekiyor' });
+  const r = edit(root, path.join(root, 'src', 'a.ts'));
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr, `${bfEditNeedsApprovalMsg('012')}\n`);
+
+  const approved = bfRepo({ approval: 'Gerekiyor', approver: 'Veli' });
+  assert.equal(edit(approved, path.join(approved, 'src', 'a.ts')).code, 0);
 });
 
 test('Windows biçimli yol (yalnız win32) Taslak -> 2; POSIX ters eğik çizgili ad docs sayılmaz', () => {
@@ -261,4 +296,16 @@ test('ön yüz dışı addan sembolik link öneki atlatamaz (win32 dışında)',
   const r = edit(root, path.join(root, 'link', 'a.html'));
   assert.equal(r.code, 2);
   assert.equal(r.stderr, `${DESIGN_NOT_APPROVED_MSG}\n`);
+});
+
+test('BF dokümanında Tasarım onayı: Bekliyor ise örnek ekran kapısı uygulanır', () => {
+  const root = bfRepo();
+  setFrontendPaths(root, ['web/']);
+  writeDesignFile(root, APPROVED_DESIGN);
+  const docPath = path.join(root, 'docs', 'analysis', 'bf', 'BF-012-x.md');
+  fs.writeFileSync(docPath, fs.readFileSync(docPath, 'utf8')
+    .replace('Durum: Geliştirmede', 'Durum: Geliştirmede\nTasarım onayı: Bekliyor'));
+  const r = edit(root, path.join(root, 'web', 'a.html'));
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr, `${SCREEN_NOT_APPROVED_MSG}\n`);
 });

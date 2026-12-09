@@ -125,3 +125,32 @@ test('CR şablonu: Tasarım onayı Durum satırının hemen altında, Gerekmiyor
 test('BRD şablonunda Tasarım onayı satırı yok', () => {
   assert.doesNotMatch(read('docs/analysis/brd/_SABLON.md'), /Tasarım onayı/);
 });
+
+const BF_HEADINGS = [
+  '## 1. Belirti',
+  '## 2. Nasıl tekrarlanır',
+  '## 3. Beklenen davranış ve kaynağı',
+  '## 4. Kök neden',
+  '## 5. Çözüm',
+  '## 6. Ekrana ve kullanım sürecine etkisi',
+  '## 7. Etki analizi',
+  '## 8. Kabul kriterleri',
+  '## 9. Durum bloğu',
+];
+
+test('BF şablonu: 9 bölüm başlığı, başlık satırları ve AC örneği', () => {
+  const md = read('docs/analysis/bf/_SABLON.md');
+  assert.match(md, /^# BF-\{\{NNN\}\} — \{\{BASLIK\}\}$/m);
+  const lines = md.split('\n');
+  for (const h of BF_HEADINGS) assert.ok(lines.includes(h), `eksik başlık: ${h}`);
+  assert.equal(readStatus(md), 'Taslak');
+  assert.match(md, /^Tasarım onayı: Gerekmiyor$/m);
+  assert.match(md, /^Kullanıcı onayı: Gerekmiyor$/m);
+  assert.match(md, /AC-NNN-01: Given/);
+});
+
+test('INDEX açıklama cümlesi BF\'i anar', () => {
+  assert.ok(read('docs/analysis/INDEX.md').includes(
+    'Bu projedeki tüm iş analizlerinin listesi: ilk iş gereksinimleri dokümanı (BRD), sonraki değişiklik talepleri (CR) ve hata düzeltmeleri (BF); her biri için numara, başlık, durum, tarih ve etkilenen modüller burada tutulur.',
+  ));
+});

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { makeTempRepo, runHook, git } from './helpers.mjs';
+import { bfEditNeedsApprovalMsg } from '../lib/bugfix.mjs';
 
 const HOOK = path.resolve('hooks/guard-commit.mjs');
 
@@ -34,6 +35,18 @@ function crRepo(branch = 'cr/001-a', status = 'Onaylandı') {
   return root;
 }
 
+// bf/NNN-ad branch'i ve verilen kullanıcı onayı durumunda, commit edilmiş BF dokümanı olan SDLC deposu.
+function bfRepo(branch = 'bf/012-a', { status = 'Geliştirmede', approval = 'Gerekmiyor', approver = null } = {}) {
+  const root = makeTempRepo({ branch });
+  const nnn = /^bf\/(\d{3})-/.exec(branch)[1];
+  const lines = [`# BF-${nnn}`, '', `Durum: ${status}`, `Kullanıcı onayı: ${approval}`];
+  if (approver !== null) lines.push(`Onaylayan: ${approver}`);
+  write(root, `docs/analysis/bf/BF-${nnn}-a.md`, lines.join('\n') + '\n');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', 'bf dokümanı');
+  return root;
+}
+
 test('SDLC olmayan repoda main commit -> 0', () => {
   const root = makeTempRepo({ sdlc: false });
   assert.equal(bash(root, 'git commit -m x').code, 0);
@@ -43,7 +56,7 @@ test('SDLC repoda main commit/merge -> 2, push -> 0', () => {
   const root = makeTempRepo();
   const r = bash(root, 'git commit -m x');
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /main branch'ine doğrudan commit\/merge yapılamaz\. Değişiklikler cr\/ veya brd\/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur\./);
+  assert.match(r.stderr, /main branch'ine doğrudan commit\/merge yapılamaz\. Değişiklikler cr\/, brd\/ veya bf\/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur\./);
   assert.equal(bash(root, 'git merge x').code, 2);
   assert.equal(bash(root, 'git push').code, 0);
 });
@@ -258,7 +271,7 @@ test('onay kapısı: CR dışı branch veya dokümansız CR branch\'inde kod com
   write(root, 'src/a.js');
   const r = bash(root, 'git add -A && git commit -m x');
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /Kod değişikliği için önce bir CR \(ya da yeni projede BRD\) açılmalı \(sdlc new-cr \/ sdlc new-brd\)\./);
+  assert.match(r.stderr, /Kod değişikliği için önce bir CR, hata düzeltmesi için BF \(yeni projede BRD\) açılmalı \(sdlc new-cr \/ sdlc new-bf \/ sdlc new-brd\)\./);
   write(root, 'docs/a.md');
   fs.rmSync(path.join(root, 'src'), { recursive: true });
   assert.equal(bash(root, 'git add -A && git commit -m x').code, 0);
@@ -291,7 +304,7 @@ test('zincirde başka CR branch\'ine geçiş: o branch\'in dokümanı okunur', (
   git(root, 'checkout', '-q', 'cr/001-a');
   write(root, 'src/a.js');
   assert.match(bash(root, 'git checkout cr/002-b && git add -A && git commit -m x').stderr, /CR-002 analizi henüz onaylanmadı/);
-  assert.match(bash(root, 'git checkout -b ozellik/y && git add -A && git commit -m x').stderr, /önce bir CR \(ya da yeni projede BRD\) açılmalı/);
+  assert.match(bash(root, 'git checkout -b ozellik/y && git add -A && git commit -m x').stderr, /önce bir CR, hata düzeltmesi için BF \(yeni projede BRD\) açılmalı/);
 });
 
 test('main hedefli push -> 2; düz push ve CR push -> 0', () => {
@@ -305,4 +318,41 @@ test('main hedefli push -> 2; düz push ve CR push -> 0', () => {
   assert.equal(bash(root, 'git push').code, 0);
   const plain = makeTempRepo({ sdlc: false });
   assert.equal(bash(plain, 'git push origin HEAD:main').code, 0);
+});
+
+test('onay kapısı: bekliyor BF\'te kod commit -> 2, docs -> 0; gerekmedi -> 0', () => {
+  const root = bfRepo('bf/012-a', { approval: 'Gerekiyor' });
+  write(root, 'src/a.js');
+  const r = bash(root, 'git add -A && git commit -m x');
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr, `${bfEditNeedsApprovalMsg('012')}\n`);
+  fs.rmSync(path.join(root, 'src'), { recursive: true });
+  write(root, 'docs/not.md');
+  assert.equal(bash(root, 'git add -A && git commit -m x').code, 0);
+
+  const ok = bfRepo('bf/012-b', { approval: 'Gerekmiyor' });
+  write(ok, 'src/a.js');
+  assert.equal(bash(ok, 'git add -A && git commit -m x').code, 0);
+});
+
+test('zincirde BF dalına geçip commit: ref\'teki doküman okunur', () => {
+  const blocked = makeTempRepo();
+  git(blocked, 'checkout', '-q', '-b', 'bf/012-a');
+  write(blocked, 'docs/analysis/bf/BF-012-a.md', '# BF-012\n\nDurum: Geliştirmede\nKullanıcı onayı: Gerekiyor\n');
+  git(blocked, 'add', '-A');
+  git(blocked, 'commit', '-qm', 'bekliyor');
+  git(blocked, 'checkout', '-q', 'main');
+  write(blocked, 'src/a.js');
+  const r = bash(blocked, 'git checkout bf/012-a && git add -A && git commit -m x');
+  assert.equal(r.code, 2);
+  assert.equal(r.stderr, `${bfEditNeedsApprovalMsg('012')}\n`);
+
+  const free = makeTempRepo();
+  git(free, 'checkout', '-q', '-b', 'bf/012-a');
+  write(free, 'docs/analysis/bf/BF-012-a.md', '# BF-012\n\nDurum: Geliştirmede\nKullanıcı onayı: Gerekmiyor\n');
+  git(free, 'add', '-A');
+  git(free, 'commit', '-qm', 'gerekmedi');
+  git(free, 'checkout', '-q', 'main');
+  write(free, 'src/a.js');
+  assert.equal(bash(free, 'git checkout bf/012-a && git add -A && git commit -m x').code, 0);
 });

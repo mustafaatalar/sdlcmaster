@@ -157,13 +157,13 @@ test('crState ve approvalError brd/ branch\'ini tanır', () => {
   const s = crState(root);
   assert.deepEqual(s, {
     branch: 'brd/001-ilk', kind: 'brd', prefix: 'BRD', number: '001',
-    docPath: path.join(root, 'docs', 'analysis', 'brd', 'BRD-001-ilk.md'), status: 'Taslak',
+    docPath: path.join(root, 'docs', 'analysis', 'brd', 'BRD-001-ilk.md'), status: 'Taslak', userApproval: null,
   });
   assert.match(approvalError(s), /^BRD-001 analizi henüz onaylanmadı\./);
   commitAll(root);
   git(root, 'checkout', 'main');
   assert.equal(crState(root, { branch: 'brd/001-ilk', ref: 'refs/heads/brd/001-ilk' }).status, 'Taslak');
-  assert.equal(NO_CR_MSG, 'Kod değişikliği için önce bir CR (ya da yeni projede BRD) açılmalı (sdlc new-cr / sdlc new-brd).');
+  assert.equal(NO_CR_MSG, 'Kod değişikliği için önce bir CR, hata düzeltmesi için BF (yeni projede BRD) açılmalı (sdlc new-cr / sdlc new-bf / sdlc new-brd).');
 });
 
 test('BRD şablonu: 12 bölüm, yer tutucular, Durum: Taslak', () => {

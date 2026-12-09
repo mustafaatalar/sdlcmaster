@@ -30,7 +30,7 @@ function buildContext() {
     '[sdlc] Bu proje SDLC sürecine tabi.',
     `Proje: ${projectNote}   Branch: ${branch ?? '(yok)'}`,
     crLine,
-    "Kurallar: kod değişikliği yalnız onaylı bir CR veya BRD branch'inde; testler geçmeden commit/push yok; main'e birleştirme yalnız `sdlc merge` ile.",
+    "Kurallar: kod değişikliği yalnız onaylı bir CR veya BRD ya da başlatılmış bir BF branch'inde; testler geçmeden commit/push yok; main'e birleştirme yalnız `sdlc merge` ile.",
     `SDLC aracı: node "${path.join(pluginRoot, 'bin', 'sdlc.mjs')}"`,
   ].join('\n') + '\n';
 }

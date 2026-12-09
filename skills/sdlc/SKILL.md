@@ -125,11 +125,11 @@ Sunucuya elle bağlanma; deploy, durum, geri alma ve gizli değerler yalnız `sd
 
 Karşılaşabileceğin engeller:
 
-> "Kod değişikliği için önce bir CR (ya da yeni projede BRD) açılmalı (sdlc new-cr / sdlc new-brd)."
+> "Kod değişikliği için önce bir CR, hata düzeltmesi için BF (yeni projede BRD) açılmalı (sdlc new-cr / sdlc new-bf / sdlc new-brd)."
 
 > "<PREFIX>-<NNN> analizi henüz onaylanmadı. Kod yazmadan önce kullanıcının analizi onaylaması gerekiyor."
 
-> "main branch'ine doğrudan commit/merge yapılamaz. Değişiklikler cr/ veya brd/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur."
+> "main branch'ine doğrudan commit/merge yapılamaz. Değişiklikler cr/, brd/ veya bf/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur."
 
 > "main'e doğrudan push yapılamaz; birleştirme 'sdlc merge' ile yapılır."
 
