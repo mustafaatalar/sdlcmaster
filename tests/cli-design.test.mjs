@@ -363,7 +363,7 @@ test("design-init: CR/BRD branch'i yokken (main) çıkış 1, dosya yazmaz", () 
   const dir = makeTempRepo();
   const r = sdlc(dir, 'design-init');
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /Tasarım dosyaları yalnız bir CR veya BRD branch'inde oluşturulabilir\./);
+  assert.match(r.stderr, /Tasarım dosyaları yalnız bir CR, BRD veya BF branch'inde oluşturulabilir\./);
   assert.equal(fs.existsSync(path.join(dir, 'docs', 'design')), false);
 });
 
