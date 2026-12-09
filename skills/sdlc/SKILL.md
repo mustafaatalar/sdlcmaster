@@ -1,6 +1,6 @@
 ---
 name: sdlc
-description: "SDLC projesinde her yeni iş isteğinde İLK kullanılacak giriş skill'i; projenin süreçte nerede olduğunu bulur ve doğru adıma yönlendirir. Tetikleyiciler: yeni özellik, değişiklik talebi, CR, şunu istiyorum, şunu ekleyelim, bir hata var düzeltelim, iş nerede kaldı, onaylıyorum, birleştir, deploy et, new feature, change request, I want, where are we."
+description: "SDLC projesinde her yeni iş isteğinde İLK kullanılacak giriş skill'i; projenin süreçte nerede olduğunu bulur ve doğru adıma yönlendirir. Tetikleyiciler: yeni özellik, değişiklik talebi, CR, şunu istiyorum, şunu ekleyelim, bir hata var düzeltelim (bugfix), iş nerede kaldı, onaylıyorum, birleştir, deploy et, new feature, change request, I want, where are we."
 ---
 
 # SDLC giriş
@@ -33,7 +33,11 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
    - Başarılıysa JSON'daki `branch` ve `cr` alanlarına göre devam et. `cr` bu branch'teki aktif iştir
      (`cr.kind`: `cr` değişiklik talebi, `brd` yeni ürünün ilk iş analizi; `number`, `status`); `null` ise
      aktif iş yoktur. `design` alanı ön yüz tasarımının durumudur (`exists`, `status`).
-2. Aktif iş yoksa ve kullanıcı yeni bir iş istiyorsa projenin durumuna bak:
+2. Aktif iş yoksa önce isteğin bir yazılım hatası mı, değişiklik mi olduğuna karar ver (ilgili kodu ve
+   dokümanları oku): sistem kararlaştırılmış davranışı yapmıyorsa, çöküyorsa, yanlış hesaplıyorsa veya veri
+   kaybediyorsa bu bir hatadır → `bugfix` skill'i (BF; baseline gerekmez). Belirsizse kullanıcıya "Bu, sistemin
+   bugün yapması gerekip yapmadığı bir şey mi, yoksa yeni bir istek mi?" diye sor. Değişiklikse projenin
+   durumuna bak:
    - `docs/analysis/brd/` altında BRD yok (`_SABLON.md` hariç), `docs/analysis/cr/` altında `CR-000` dışında CR yok ve
      `docs/analysis/baseline/` dosyaları hâlâ doldurulmamış (şablon cümlesini içeriyor) ise:
      - Projede uygulama kodu yoksa veya yalnızca SDLC dosyaları / boş bir iskelet varsa bu yeni bir üründür
@@ -55,9 +59,11 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
      ise önce `ui-design` Kip 2 (ayrı tasarım CR'ı, hemen ana sürüme alınır), sonra `cr-analysis`.
 3. Aktif bir işte yarım iş varsa önce onu ne yapacağını sor (bitirelim mi, kenara mı koyalım). Yeni bir iş
    açmak için çalışma klasöründe kaydedilmemiş değişiklik olmamalı.
-4. Aktif işin durumuna göre (`cr/` ve `brd/` branch'lerinde aynı; sıra her zaman: onay → `Geliştirmede` →
-   kaydet ve gönder → plan → TDD → kod incelemesi). Aşağıda "analiz skill'i" `cr.kind` `brd` ise `brd-analysis`, `cr` ise
-   `cr-analysis` demektir:
+4. Aktif iş bir hata düzeltmesiyse (`cr.kind` `bf`, `bf/` branch'i) `bugfix` skill'ine geç ve kaldığı adımdan
+   devam et: `Taslak` ise doküman ve onay kararı (`bf-start` ya da onay), `Geliştirmede` ise düzeltme ve bitirme
+   adımları; plan ve tasarım adımları BF'te uygulanmaz. Diğer durumlarda aktif işin durumuna göre (`cr/` ve
+   `brd/` branch'lerinde aynı; sıra her zaman: onay → `Geliştirmede` → kaydet ve gönder →
+   plan → TDD → kod incelemesi). Aşağıda "analiz skill'i" `cr.kind` `brd` ise `brd-analysis`, `cr` ise `cr-analysis` demektir:
    - `Taslak` → analiz skill'inin onay döngüsüne devam et. Onay olmadan kod yazma.
    - `Onaylandı` → `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede` çalıştır, analiz dokümanını
      ve INDEX'i commit et, origin varsa `git push -u origin <branch>` ile gönder. Tasarım adımı gerekiyorsa
@@ -101,7 +107,9 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
      Ekranlar değiştiyse önizlemede "Ekran örnek sayfayla aynı mı?" diye sor.
 6. Analiz onaylı ve geliştirme bitmişken kullanıcı açıkça "onaylıyorum", "birleştir" veya "deploy et" derse:
    `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır (5. adımdaki kod incelemesi yapılmadıysa önce onu yap).
-   "Tamam", "olur" gibi belirsiz cevaplarda "Ana sürüme birleştireyim mi?" diye açıkça sor; onayı kendin çıkarma. Komut ana sürümü günceller, birleştirir, testleri
+   "Tamam", "olur" gibi belirsiz cevaplarda "Ana sürüme birleştireyim mi?" diye açıkça sor; onayı kendin
+   çıkarma. Bu kural BF için de geçerlidir: onaysız başlayan bir düzeltme de ancak kullanıcının açık
+   cevabıyla birleştirilir. Komut ana sürümü günceller, birleştirir, testleri
    yeniden çalıştırır (başarısızsa birleştirmeyi geri alır) ve remote varsa gönderir. Sonucu sade dille söyle.
    Birleştirme başarılıysa yerel önizleme açıksa durdur: `node "<eklenti>/bin/sdlc.mjs" preview --stop`.
    - "deploy et" dendiyse önce işin ana sürüme girip girmediğine bak: iş henüz birleştirilmediyse yukarıdaki
@@ -145,5 +153,7 @@ Karşılaşabileceğin engeller:
 
 ## Kullanıcı bir hatayı söylerse
 
-Kullanıcı analizde veya testte bir yanlışlık söylerse `project-feedback` skill'ini kullan. Görünüm veya kullanım
+Yazılımın kendisinde bir hata söylerse (çalışmıyor, yanlış hesaplıyor, hata veriyor) `bugfix` skill'ini kullan;
+hata henüz birleştirilmemiş aktif bir CR'ın işindeyse o CR'da düzelt. Kullanıcı analizde veya testte bir
+yanlışlık söylerse `project-feedback` skill'ini kullan. Görünüm veya kullanım
 hakkında bir şey söylerse ("düğmeler çok küçük", "bu menü kafa karıştırıyor") `ui-design` skill'ini kullan.
