@@ -12,8 +12,7 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
 
 - Kullanıcıyla tüm iletişim sade Türkçe. Kullanıcı yazılımcı olmayabilir: git, branch, commit, push, merge,
   CLI, JSON, hook gibi terimleri kullanma (kullanıcı teknik biri olduğunu gösterirse kullanabilirsin).
-- Teknik işleri kendin yap; kullanıcıya yalnızca sonucu ve ondan beklenen kararı söyle
-  (ör. "Analiz hazır, onaylıyor musunuz?").
+- Teknik işleri kendin yap; kullanıcıya yalnızca sonucu ve beklenen kararı söyle (ör. "Analiz hazır, onaylıyor musunuz?").
 
 ## SDLC aracı
 
@@ -33,11 +32,10 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
    - Başarılıysa JSON'daki `branch` ve `cr` alanlarına göre devam et. `cr` bu branch'teki aktif iştir
      (`cr.kind`: `cr` değişiklik talebi, `brd` yeni ürünün ilk iş analizi; `number`, `status`); `null` ise
      aktif iş yoktur. `design` alanı ön yüz tasarımının durumudur (`exists`, `status`).
-2. Aktif iş yoksa önce isteğin bir yazılım hatası mı, değişiklik mi olduğuna karar ver (ilgili kodu ve
-   dokümanları oku): sistem kararlaştırılmış davranışı yapmıyorsa, çöküyorsa, yanlış hesaplıyorsa veya veri
-   kaybediyorsa bu bir hatadır → `bugfix` skill'i (BF; baseline gerekmez). Belirsizse kullanıcıya "Bu, sistemin
-   bugün yapması gerekip yapmadığı bir şey mi, yoksa yeni bir istek mi?" diye sor. Değişiklikse projenin
-   durumuna bak:
+2. Aktif iş yoksa önce isteğin yazılım hatası mı, değişiklik mi olduğuna karar ver (ilgili kodu ve dokümanları
+   oku): sistem kararlaştırılmış davranışı yapmıyorsa, çöküyorsa, yanlış hesaplıyorsa veya veri kaybediyorsa bu
+   bir hatadır → `bugfix` skill'i (BF; baseline gerekmez). Belirsizse kullanıcıya "Bu, sistemin bugün yapması
+   gerekip yapmadığı bir şey mi, yoksa yeni bir istek mi?" diye sor. Değişiklikse projenin durumuna bak:
    - `docs/analysis/brd/` altında BRD yok (`_SABLON.md` hariç), `docs/analysis/cr/` altında `CR-000` dışında CR yok ve
      `docs/analysis/baseline/` dosyaları hâlâ doldurulmamış (şablon cümlesini içeriyor) ise:
      - Projede uygulama kodu yoksa veya yalnızca SDLC dosyaları / boş bir iskelet varsa bu yeni bir üründür
@@ -60,28 +58,27 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
 3. Aktif bir işte yarım iş varsa önce onu ne yapacağını sor (bitirelim mi, kenara mı koyalım). Yeni bir iş
    açmak için çalışma klasöründe kaydedilmemiş değişiklik olmamalı.
 4. Aktif iş bir hata düzeltmesiyse (`cr.kind` `bf`, `bf/` branch'i) `bugfix` skill'ine geç ve kaldığı adımdan
-   devam et: `Taslak` ise doküman ve onay kararı (`bf-start` ya da onay), `Geliştirmede` ise düzeltme ve bitirme
-   adımları; plan ve tasarım adımları BF'te uygulanmaz. Diğer durumlarda aktif işin durumuna göre (`cr/` ve
-   `brd/` branch'lerinde aynı; sıra her zaman: onay → `Geliştirmede` → kaydet ve gönder →
-   plan → TDD → kod incelemesi). Aşağıda "analiz skill'i" `cr.kind` `brd` ise `brd-analysis`, `cr` ise `cr-analysis` demektir:
+   devam et: `Taslak` → doküman ve onay kararı (`bf-start` ya da onay); `Onaylandı` →
+   `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede`, sonra düzeltme; `Geliştirmede` → düzeltme ve
+   bitirme adımları; `Önizlemede` → birleştirme için kullanıcının açık onayını bekle (CR'daki gibi). Plan ve
+   tasarım adımları BF'te uygulanmaz. Diğer durumlarda aktif işin durumuna göre (`cr/` ve `brd/` branch'lerinde
+   aynı; sıra her zaman: onay → `Geliştirmede` → kaydet ve gönder → plan → TDD → kod incelemesi). Aşağıda
+   "analiz skill'i" `cr.kind` `brd` ise `brd-analysis`, `cr` ise `cr-analysis` demektir:
    - `Taslak` → analiz skill'inin onay döngüsüne devam et. Onay olmadan kod yazma.
    - `Onaylandı` → `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede` çalıştır, analiz dokümanını
      ve INDEX'i commit et, origin varsa `git push -u origin <branch>` ile gönder. Tasarım adımı gerekiyorsa
      (aşağıda) önce onu bitir. Sonra `superpowers:writing-plans` ile planı yaz; plan dosyasını
-     (`docs/superpowers/plans/` altında) ayrıca
-     commit et ve push et. Ardından planı TDD ile uygula (`superpowers:test-driven-development`, uygunsa
-     `superpowers:subagent-driven-development`).
-   - Tasarım adımı (her zaman plandan önce; `ui-design`): BRD'de "Ürünün bir kullanıcı arayüzü vardır."
-     yazıyor ve `design.status` `Onaylandı` değilse Kip 1; CR'da `design-status` çıktısındaki
-     `cr.designApproval` `Bekliyor` ise Kip 3. Ön yüz işi olan planda `docs/design/tasarim.md`,
-     `docs/design/kurallar.md` ve ilgili örnek sayfa referans gösterilir ve kontrol listesine
-     "örnek sayfadaki ekranla karşılaştır" adımı konur.
+     (`docs/superpowers/plans/` altında) ayrıca commit et ve push et. Ardından planı TDD ile uygula
+     (`superpowers:test-driven-development`, uygunsa `superpowers:subagent-driven-development`).
+   - Tasarım adımı (her zaman plandan önce; `ui-design`): BRD'de "Ürünün bir kullanıcı arayüzü vardır." yazıyor
+     ve `design.status` `Onaylandı` değilse Kip 1; CR'da `design-status` çıktısındaki `cr.designApproval`
+     `Bekliyor` ise Kip 3. Ön yüz işi olan plan `docs/design/tasarim.md`, `docs/design/kurallar.md` ve ilgili
+     örnek sayfayı referans gösterir; kontrol listesine "örnek sayfadaki ekranla karşılaştır" adımı konur.
    - `Geliştirmede` (ör. yeni bir oturumda kalınan yerden devam) → önce yukarıdaki tasarım adımının
      koşullarına bak; gerekiyorsa `ui-design` ile bitir. Sonra `docs/superpowers/plans/` altında bu işin
      planını bul (yoksa `superpowers:writing-plans` ile yaz ve commit et), tamamlanmış adımları ve son
      commit'leri kontrol et, kalan adımlarla TDD'ye devam et. Kullanıcıya nerede kaldığını sade dille söyle.
-   - `Önizlemede` → önizleme yapıldı ve kullanıcı deniyor. Kullanıcının açık onayını bekle; onay gelince
-     6. adımdan devam et.
+   - `Önizlemede` → önizleme yapıldı ve kullanıcı deniyor. Açık onayını bekle; onay gelince 6. adımdan devam et.
    - Her kabul kriteri için en az bir test yaz; testin adında veya açıklamasında kriterin kimliği
      (ör. `AC-014-01`) birebir geçmeli. Testler `.sdlc/config.json` içindeki `testPaths` klasörlerinde olmalı.
    - Geliştirme sırasında her anlamlı adımı commit et (testler otomatik çalışır) ve origin varsa
@@ -94,24 +91,23 @@ olduğunu sade dille söyler ve doğru skill'e geçer. `superpowers:brainstormin
    - Kalan tüm değişiklikleri (baseline dahil) commit et ve origin varsa `git push -u origin <branch>` ile
      gönder. Birleştirme yalnızca çalışma klasörü temizken yapılabilir.
    - Kod incelemesi (zorunlu, birleştirmeden önce): `superpowers:requesting-code-review` ile branch'in
-     `main`'den bu yana tüm değişikliğini (`git diff main...HEAD`) ayrı bir inceleme ajanına incelet.
-     İnceleyici analiz dokümanına (kapsam, kabul kriterleri), ön yüz değiştiyse `docs/design/kurallar.md`
-     ve `tasarim.md`'ye, `docs/sdlc/lessons.md`'ye ve güvenliğe göre bakar. Kritik ve önemli bulguları
-     düzelt, testleri yeniden çalıştır, commit et, push et ve düzeltmeleri yeniden incelet; en fazla 3 tur.
-     Kapanmayan bulgu kalırsa birleştirme önerme: kullanıcıya sade dille anlat ve ne yapılacağını sor.
-     Küçük bulgular rapora not olarak girer. Yalnızca `docs/` değiştiyse (kod yoksa) bu adım atlanır.
-   - Kullanıcıya sade Türkçe rapor ver: ne yapıldı, hangi kabul kriterleri testle doğrulandı, kod
-     incelemesinin sonucu (temiz ya da neler düzeltildi), sonuç.
-   - "Bilgisayarında açayım mı?" diye sor (önizleme önerilir, zorunlu değildir). İsterse `deploy` skill'ine
-     geç ve önizlemeyi çalıştır; istemezse doğrudan birleştirmeye geçilebilir.
-     Ekranlar değiştiyse önizlemede "Ekran örnek sayfayla aynı mı?" diye sor.
+     `main`'den bu yana tüm değişikliğini (`git diff main...HEAD`) ayrı bir inceleme ajanına incelet. İnceleyici
+     analiz dokümanına (kapsam, kabul kriterleri), ön yüz değiştiyse `docs/design/kurallar.md` ve `tasarim.md`'ye,
+     `docs/sdlc/lessons.md`'ye ve güvenliğe göre bakar. Kritik ve önemli bulguları düzelt, testleri yeniden
+     çalıştır, commit et, push et ve düzeltmeleri yeniden incelet; en fazla 3 tur. Kapanmayan bulgu kalırsa
+     birleştirme önerme: kullanıcıya sade dille anlat ve ne yapılacağını sor. Küçük bulgular rapora not olarak
+     girer. Yalnızca `docs/` değiştiyse (kod yoksa) bu adım atlanır.
+   - Sade Türkçe rapor ver: ne yapıldı, hangi kabul kriterleri testle doğrulandı, kod incelemesinin sonucu
+     (temiz ya da neler düzeltildi), sonuç.
+   - "Bilgisayarında açayım mı?" diye sor (önerilir, zorunlu değil); isterse `deploy` skill'iyle önizle, istemezse
+     birleştirmeye geçilebilir. Ekranlar değiştiyse önizlemede "Ekran örnek sayfayla aynı mı?" diye sor.
 6. Analiz onaylı ve geliştirme bitmişken kullanıcı açıkça "onaylıyorum", "birleştir" veya "deploy et" derse:
    `node "<eklenti>/bin/sdlc.mjs" merge` çalıştır (5. adımdaki kod incelemesi yapılmadıysa önce onu yap).
    "Tamam", "olur" gibi belirsiz cevaplarda "Ana sürüme birleştireyim mi?" diye açıkça sor; onayı kendin
-   çıkarma. Bu kural BF için de geçerlidir: onaysız başlayan bir düzeltme de ancak kullanıcının açık
-   cevabıyla birleştirilir. Komut ana sürümü günceller, birleştirir, testleri
-   yeniden çalıştırır (başarısızsa birleştirmeyi geri alır) ve remote varsa gönderir. Sonucu sade dille söyle.
-   Birleştirme başarılıysa yerel önizleme açıksa durdur: `node "<eklenti>/bin/sdlc.mjs" preview --stop`.
+   çıkarma. Bu BF için de geçerlidir: onaysız başlayan düzeltme de yalnız açık cevapla birleştirilir. Komut ana
+   sürümü günceller, birleştirir, testleri yeniden çalıştırır (başarısızsa geri alır), remote varsa gönderir.
+   Sonucu sade dille söyle. Birleştirme başarılıysa ve yerel önizleme açıksa durdur:
+   `node "<eklenti>/bin/sdlc.mjs" preview --stop`.
    - "deploy et" dendiyse önce işin ana sürüme girip girmediğine bak: iş henüz birleştirilmediyse yukarıdaki
      `merge` adımını çalıştır; iş zaten birleştirme sonrası ana sürümdeyse doğrudan `deploy` skill'ine geç ve
      dağıtımı oradaki adımlarla yap. Onay yoksa ya da geliştirme bitmemişse deploy yapma, nedenini söyle.
@@ -153,7 +149,6 @@ Karşılaşabileceğin engeller:
 
 ## Kullanıcı bir hatayı söylerse
 
-Yazılımın kendisinde bir hata söylerse (çalışmıyor, yanlış hesaplıyor, hata veriyor) `bugfix` skill'ini kullan;
-hata henüz birleştirilmemiş aktif bir CR'ın işindeyse o CR'da düzelt. Kullanıcı analizde veya testte bir
-yanlışlık söylerse `project-feedback` skill'ini kullan. Görünüm veya kullanım
-hakkında bir şey söylerse ("düğmeler çok küçük", "bu menü kafa karıştırıyor") `ui-design` skill'ini kullan.
+Yazılımda hata (çalışmıyor, yanlış hesaplıyor, hata veriyor) → `bugfix`; hata henüz birleştirilmemiş aktif bir
+CR'ın işindeyse o CR'da düzelt. Analizde veya testte yanlışlık → `project-feedback`. Görünüm veya kullanım
+hakkında bir şey ("düğmeler çok küçük", "bu menü kafa karıştırıyor") → `ui-design`.

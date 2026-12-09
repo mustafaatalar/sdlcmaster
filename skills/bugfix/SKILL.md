@@ -44,11 +44,11 @@ kullanıcının onayı beklenmez. Ana sürüme birleştirme için kullanıcıya 
    varsa BRD, `docs/analysis/baseline/` ve ilgili CR'ları oku. Bu adımda dosya değiştirme.
 3. **Sınıflandır** (yukarıdaki bölüm). Değişiklikse kullanıcıya söyle ve `cr-analysis`'e geç.
 4. **Aç:** `node "<eklenti>/bin/sdlc.mjs" new-bf --title "<kısa başlık>"` (çıktıda `number`, `branch`,
-   `docPath`). BF açmak için baseline gerekmez. Dokümanın dokuz bölümünü doldur ve şablon yönlendirme
-   cümlelerini kaldır: belirti, nasıl tekrarlanır, beklenen davranış ve kaynağı, kök neden, çözüm, ekrana ve
-   kullanım sürecine etkisi, etki analizi, kabul kriterleri (`AC-<NNN>-<NN>`; en az biri "hatanın tekrarlanma
-   adımları artık beklenen sonucu veriyor"). `docs/analysis/INDEX.md` satırındaki son hücreye etkilenen
-   modülleri yaz.
+   `docPath`). BF açmak için baseline gerekmez. Dokümanın 1–8. bölümlerini doldur: belirti, nasıl
+   tekrarlanır, beklenen davranış ve kaynağı, kök neden, çözüm, ekrana ve kullanım sürecine etkisi, etki
+   analizi, kabul kriterleri (`AC-<NNN>-<NN>`; en az biri "hatanın tekrarlanma adımları artık beklenen sonucu
+   veriyor"). 9. bölüm durum bloğudur, doldurulmaz; ama tüm şablon yönlendirme cümlelerini (9. bölümdekiler
+   dahil) kaldır. `docs/analysis/INDEX.md` satırındaki son hücreye etkilenen modülleri yaz.
 5. **Onay kararı** (başlık bloğundaki satır):
    - `Kullanıcı onayı: Gerekiyor` → düzeltme hatanın kendisini gidermenin ötesinde kullanıcının gördüğü veya
      yaptığı bir şeyi değiştiriyor: ekrana alan, düğme, sütun veya mesaj eklemek, kaldırmak, yerini değiştirmek;
@@ -70,10 +70,14 @@ kullanıcının onayı beklenmez. Ana sürüme birleştirme için kullanıcıya 
      (ör. `AC-012-01`) birebir geçmeli. Testler `.sdlc/config.json` içindeki `testPaths` klasörlerinde olmalı.
    - Sonra en küçük düzeltmeyi yap ve testin geçtiğini gör. Her anlamlı adımı commit et ve push et.
 8. **Kapsam büyürse:** düzeltme sırasında ekranın veya kullanım sürecinin de değişmesi gerektiği anlaşılırsa dur.
-   Dokümanda `Kullanıcı onayı: Gerekiyor` yaz, 6. bölümü güncelle, commit et. Bu andan itibaren onay gelene kadar
-   kod yazılamaz. Kullanıcıya sade dille anlat ve onay iste; onay gelince
-   `node "<eklenti>/bin/sdlc.mjs" approve` çalıştır. İstenen şey artık hatayı gidermek değil yeni bir davranışsa
-   kullanıcıya bunun ayrı bir CR olması gerektiğini söyle.
+   - Dokümanda `Kullanıcı onayı: Gerekiyor` yaz ve 6. bölümü güncelle. Henüz commit etme: kaydedilmemiş kod
+     varken onaysız commit kapı tarafından engellenir.
+   - Kullanıcıya sade dille anlat ve açık onay iste. Onay gelene kadar kod yazma ve commit etme. Kapıyı aşmaya
+     çalışma: kodu kenara koyma (stash), satırı `Gerekmiyor`'a geri çevirme veya başka bir yol deneme.
+   - Açık "evet" gelince `node "<eklenti>/bin/sdlc.mjs" approve` çalıştır, ardından dokümanı ve bekleyen işi
+     commit et ve push et (`Onaylayan` satırı birleştirmeden önce dalda olmalı). Sonra 7. adıma dön.
+   - İstenen şey artık hatayı gidermek değil yeni bir davranışsa kullanıcıya bunun ayrı bir CR olması
+     gerektiğini söyle.
 9. **Bitir:**
    - `node "<eklenti>/bin/sdlc.mjs" ac-check` çalıştır; eksik kriter varsa testini yaz.
    - `.sdlc/config.json` içindeki `testCommand` ile testleri çalıştır.

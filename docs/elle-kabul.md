@@ -186,7 +186,7 @@ Sonuç: Bekliyor (Windows)
 ## Senaryo 21: Düzeltme sırasında kapsam büyür
 
 - Senaryo 19'daki gibi onaysız başlamış bir BF'te, düzeltme sırasında ekranın da değişmesi gerektiği ortaya çıkacak bir durum seçin (ör. hatalı alanın ekranda ayrıca bir uyarı mesajı göstermesi gerekiyor).
-- Beklenen görünür sonuç: Claude durur, dokümanda `Kullanıcı onayı: Gerekiyor` yazar ve kullanıcıya sade dille onay sorar. Onay gelene kadar kod yazma "ekranı veya kullanım sürecini değiştiriyor; koda devam etmeden önce kullanıcının onayı gerekiyor" mesajıyla engellenir. Satır sonradan `Gerekmiyor`'a geri çevrilse de birleştirme onaysız yapılamaz. Onaydan sonra düzeltme devam eder.
+- Beklenen görünür sonuç: Claude durur, dokümanda `Kullanıcı onayı: Gerekiyor` yazar ve kullanıcıya sade dille onay sorar. Onay gelene kadar kod yazma "ekranı veya kullanım sürecini değiştiriyor; koda devam etmeden önce kullanıcının onayı gerekiyor" mesajıyla engellenir. Onaydan sonra düzeltme devam eder.
 
 Sonuç: Bekliyor (macOS)
 Sonuç: Bekliyor (Windows)
