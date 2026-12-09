@@ -11,7 +11,7 @@ test('plugin.json geçerli: ad sdlc, sürüm semver', () => {
   const p = readJson('.claude-plugin/plugin.json');
   assert.equal(p.name, 'sdlc');
   assert.match(p.version, /^\d+\.\d+\.\d+$/);
-  assert.equal(p.version, '0.4.1');
+  assert.equal(p.version, '0.5.0');
 });
 
 test('marketplace.json tek eklentiyi kökten sunar', () => {
