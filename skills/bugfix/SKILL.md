@@ -56,14 +56,23 @@ kullanıcının onayı beklenmez. Ana sürüme birleştirme için kullanıcıya 
    - `Kullanıcı onayı: Gerekmiyor` → ekran ve süreç aynı kalıyor, yalnız yanlış davranış düzeliyor (yanlış
      toplam doğru hesaplanıyor, çöken sayfa açılıyor, kaydedilmeyen kayıt kaydediliyor).
    - Emin değilsen Gerekiyor seç.
+   - Değeri satıra birebir `Gerekmiyor` ya da `Gerekiyor` olarak yaz; satırda başka bir şey olmasın (açıklama,
+     parantez, kalın yazı yok). Başka her değer Gerekiyor sayılır ve `bf-start` onu reddeder. Gerekçeyi 6.
+     bölüme yaz.
    Dokümanı commit et ve origin varsa `git push -u origin <branch>` ile gönder.
 6. **Başlat:**
    - Gerekmiyor → kullanıcıya 2–3 cümlelik bilgi ver (hata ne, neden oluyor, ne düzelecek); bu bir soru
-     değildir. Sonra `node "<eklenti>/bin/sdlc.mjs" bf-start` çalıştır, commit et ve push et.
+     değildir. Sonra `node "<eklenti>/bin/sdlc.mjs" bf-start` çalıştır, commit et ve push et. Gerekmiyor
+     BF'te `approve` çalıştırma; komut reddeder ve `bf-start`'a yönlendirir.
    - Gerekiyor → CR'daki gibi kısa bir özet sun ve açık onay iste ("Bu düzeltme ekranda şunu değiştiriyor,
      onaylıyor musunuz?"). Onay gelince `node "<eklenti>/bin/sdlc.mjs" approve`, ardından
      `node "<eklenti>/bin/sdlc.mjs" set-status --status Geliştirmede`; commit et ve push et. Ekran değişiyorsa
      `docs/design/kurallar.md` ve `tasarim.md` uygulanır; görünüm kararı gerekiyorsa `ui-design` Kip 4.
+   - Kullanıcı "yalnız hatayı düzelt, ekranı değiştirme" derse: 5. ve 6. bölümleri ekranı ve kullanım sürecini
+     değiştirmeyen daha dar bir düzeltmeye göre yeniden yaz ve yeni özeti göster. `Gerekiyor` satırı commit
+     edildiyse (5. adımda edilir) geri çevrilmesi sayılmaz ve `bf-start` reddeder; dar düzeltmeye kullanıcının
+     açık onayıyla `approve` + `set-status --status Geliştirmede` ile başla, commit et ve push et. Henüz hiçbir şey commit edilmediyse
+     satırı `Gerekmiyor` yap ve Gerekmiyor yolunu izle. Ekran değişikliğini hâlâ istiyorsa ayrı bir CR öner.
    - Komut hata verirse mesajı sade dille aktar (ör. kök neden, çözüm ve etki bölümleri boşsa önce doldur).
 7. **Düzelt** (plan dosyası yazılmaz; `superpowers:test-driven-development`):
    - Önce hatayı yakalayan ve şu an başarısız olan testi yaz; testin adında veya açıklamasında kriterin kimliği
@@ -73,9 +82,17 @@ kullanıcının onayı beklenmez. Ana sürüme birleştirme için kullanıcıya 
    - Dokümanda `Kullanıcı onayı: Gerekiyor` yaz ve 6. bölümü güncelle. Henüz commit etme: kaydedilmemiş kod
      varken onaysız commit kapı tarafından engellenir.
    - Kullanıcıya sade dille anlat ve açık onay iste. Onay gelene kadar kod yazma ve commit etme. Kapıyı aşmaya
-     çalışma: kodu kenara koyma (stash), satırı `Gerekmiyor`'a geri çevirme veya başka bir yol deneme.
+     çalışma: kodu kenara koyma (stash), satırı kendiliğinden `Gerekmiyor`'a geri çevirme veya başka bir yol
+     deneme.
    - Açık "evet" gelince `node "<eklenti>/bin/sdlc.mjs" approve` çalıştır, ardından dokümanı ve bekleyen işi
      commit et ve push et (`Onaylayan` satırı birleştirmeden önce dalda olmalı). Sonra 7. adıma dön.
+   - Kullanıcı ekran veya süreç değişikliğini istemezse ("hayır", "ekran aynı kalsın"):
+     - `Gerekiyor` satırı commit edilmediyse satırı `Gerekmiyor`'a ve 6. bölümü eski haline geri al, kullanıcıya
+       ekranı değiştirmeden yalnız hatayı düzelteceğini söyle ve 7. adıma dar düzeltmeyle dön.
+     - Commit edildiyse geri çevirmek sayılmaz; onaysız devam edilemez. Kullanıcıya sade dille anlat ve iki yol
+       sun: ekran değişikliği için ayrı bir CR, ya da (açık kabulüyle) 5. ve 6. bölümleri dar düzeltmeye göre
+       yeniden yazıp bu dar düzeltme için onayını `approve` ile almak (sonra commit, push ve 7. adım). Kapıyı
+       başka yoldan aşmaya çalışma.
    - İstenen şey artık hatayı gidermek değil yeni bir davranışsa kullanıcıya bunun ayrı bir CR olması
      gerektiğini söyle.
 9. **Bitir:**

@@ -206,3 +206,11 @@ Sonuç: Bekliyor (Windows)
 
 Sonuç: Bekliyor (macOS)
 Sonuç: Bekliyor (Windows)
+
+## Senaryo 24: Kullanıcı onay vermez
+
+- Senaryo 20'deki gibi onay gerektiren bir BF'te Claude onay istediğinde `Hayır, ekranı değiştirme, yalnız hatayı düzelt.` yazın. Ayrıca Senaryo 21'deki gibi kapsamı büyüyen bir BF'te onay sorusuna `Hayır, ekran aynı kalsın.` yazın.
+- Beklenen görünür sonuç: İlk durumda Claude dokümanın çözüm ve ekran etkisi bölümlerini ekranı değiştirmeyen daha dar bir düzeltmeye göre yeniden yazar, yeni özeti gösterir ve bu dar düzeltme için açık onay ister; onay gelince düzeltmeye başlar (dokümanda `Onaylayan:` görünür). İkinci durumda `Kullanıcı onayı: Gerekiyor` satırı henüz kaydedilmediyse Claude satırı `Gerekmiyor`'a geri alır, ekranı değiştirmeden yalnız hatayı düzelteceğini söyler ve devam eder; satır kaydedildiyse onaysız devam edemeyeceğini sade dille anlatır ve iki yol sunar: ekran değişikliği için ayrı bir CR ya da dar düzeltme için onay. Hiçbir durumda onay kapısı aşılmaz, `Kullanıcı onayı:` satırına `Gerekmiyor` veya `Gerekiyor` dışında bir değer yazılmaz.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
