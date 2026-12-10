@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +13,7 @@ import {
   parseDuration,
   resolveProgram,
   runBg,
+  winCmdLine,
 } from '../lib/bg.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,6 +50,43 @@ async function waitDead(pid, timeoutMs = 3000) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   return false;
+}
+
+// PID gibi kısa bir içerik dosyaya yazılana kadar bekler (boş okuma yarışına karşı).
+async function waitForText(file, timeoutMs = 5000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const text = fs.readFileSync(file, 'utf8');
+      if (text.trim() !== '') return text;
+    } catch {
+      // Dosya henüz yazılmadı.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error(`dosya zamanında oluşmadı: ${file}`);
+}
+
+function spawnCli(args) {
+  return spawn(process.execPath, [CLI, 'bg', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function waitExit(child, timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`süreç ${timeoutMs} ms içinde bitmedi`)), timeoutMs);
+    child.once('exit', (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code, signal });
+    });
+  });
+}
+
+function killQuiet(pid) {
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    // Süreç zaten ölmüş olabilir.
+  }
 }
 
 test('parseDuration: 90s, 20m, 12h milisaniyeye çevrilir', () => {
@@ -153,6 +191,25 @@ test('resolveProgram: Windows .cmd dosyasını cmd.exe ile çözer', { skip: pro
   }
 });
 
+test('winCmdLine: .cmd argümanlarını tırnaklar, cmd.exe tehlikeli karakterleri reddeder', () => {
+  const msg = (arg) =>
+    `Windows'ta .cmd/.bat programına bu argüman verilemez (" % veya satır sonu içeriyor): ${arg.slice(0, 40)}. `
+    + 'Uzun metni bir dosyaya yazıp dosya yolunu verin.';
+  const rejects = (arg) => assert.throws(
+    () => winCmdLine('C:\\x\\deneme.cmd', [arg], 'win32'),
+    (e) => e instanceof BgError && e.message === msg(arg),
+    arg,
+  );
+  rejects('a"&echo PWNED');
+  rejects('%PATH%');
+  rejects('line1\nline2');
+  // İlk 40 karakterden sonra gelen yasak karakter de reddedilir; mesaj argümanı kısaltır.
+  rejects('x'.repeat(40) + '%' + 'y'.repeat(9));
+
+  const line = winCmdLine('C:\\x\\deneme.cmd', ['a & b'], 'win32');
+  assert.equal(line, '""C:\\x\\deneme.cmd" "a & b""');
+});
+
 // --- CLI ön denetimleri ---
 
 test('bg: --timeout yoksa birebir mesajla çıkış 1', (t) => {
@@ -200,6 +257,13 @@ test('bg: boş --input birebir mesajla çıkış 1', (t) => {
   assert.equal(r.status, 1);
   assert.equal(r.stdout, '');
   assert.equal(r.stderr, `Girdi dosyası bulunamadı veya boş: ${empty}\n`);
+});
+
+test('bg: göreli --log birebir mesajla çıkış 1', () => {
+  const r = cli(['--timeout', '1m', '--log', 'islem.log', '--', process.execPath, '-e', '']);
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.equal(r.stderr, '--log mutlak yol olmalı: islem.log\n');
 });
 
 test('bg: var olmayan --cwd birebir mesajla çıkış 1', (t) => {
@@ -282,6 +346,47 @@ test('bg: çocuğun hata kodu çıkış kodu olarak aktarılır', (t) => {
   assert.match(r.stderr, /Arka plan işi hata ile bitti \(çıkış 3\)\./);
 });
 
+test('bg: sinyalle ölen çocuk sinyal olarak raporlanır', { skip: process.platform === 'win32' }, (t) => {
+  const dir = tempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const child = write(dir, 'sinyal.mjs', "process.kill(process.pid, 'SIGTERM');\n");
+  const r = cli(['--timeout', '5s', '--log', path.join(dir, 'islem.log'), '--', process.execPath, child]);
+  assert.equal(r.status, 1, r.stderr);
+  const out = parse(r);
+  assert.equal(out.ok, false);
+  assert.equal(out.exitCode, null);
+  assert.equal(out.timedOut, false);
+  assert.equal(out.failedOn, 'sinyal: SIGTERM');
+});
+
+test('bg: çalıştırılamayan program başlatılamadı olarak raporlanır', { skip: process.platform === 'win32' }, (t) => {
+  const dir = tempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Var olan ama çalıştırma izni olmayan dosya: spawn EACCES verir.
+  const program = write(dir, 'calistirilamaz-izin', 'echo merhaba\n');
+  fs.chmodSync(program, 0o644);
+  const r = cli(['--timeout', '5s', '--log', path.join(dir, 'islem.log'), '--', program]);
+  assert.equal(r.status, 1, r.stderr);
+  const out = parse(r);
+  assert.equal(out.ok, false);
+  assert.equal(out.exitCode, null);
+  assert.equal(out.failedOn.startsWith('başlatılamadı:'), true, out.failedOn);
+});
+
+test('bg: geçersiz biçimdeki program başlatılamadı olarak raporlanır', { skip: process.platform === 'win32' }, (t) => {
+  const dir = tempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Çalıştırılabilir izni var ama geçerli bir program biçimi yok: spawn ENOEXEC verir.
+  const program = write(dir, 'calistirilamaz', 'bu bir program değil\n');
+  fs.chmodSync(program, 0o755);
+  const r = cli(['--timeout', '5s', '--log', path.join(dir, 'islem.log'), '--', program]);
+  assert.equal(r.status, 1, r.stderr);
+  const out = parse(r);
+  assert.equal(out.ok, false);
+  assert.equal(out.exitCode, null);
+  assert.equal(out.failedOn.startsWith('başlatılamadı:'), true, out.failedOn);
+});
+
 test('bg: süre dolunca süreç ağacı da kapatılır, çıkış 124', async (t) => {
   const dir = tempDir();
   const pidFile = path.join(dir, 'torun.pid');
@@ -311,6 +416,69 @@ setInterval(() => {}, 1000);
   const pid = Number(fs.readFileSync(pidFile, 'utf8'));
   assert.ok(pid > 0, 'torun PID dosyası yazılmadı');
   assert.equal(await waitDead(pid), true, `torun süreç ${pid} hâlâ yaşıyor`);
+});
+
+test('bg: kendisine SIGTERM gelince çocuğu kapatır ve 143 ile çıkar', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = tempDir();
+  const pidFile = path.join(dir, 'cocuk.pid');
+  let bg = null;
+  t.after(() => {
+    if (bg !== null && bg.exitCode === null && bg.signalCode === null) bg.kill('SIGKILL');
+    try {
+      const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+      if (Number.isInteger(pid) && pid > 0) killQuiet(pid);
+    } catch {
+      // PID dosyası yoksa çocuk hiç başlamamıştır.
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const child = write(dir, 'bekle.mjs', `
+import fs from 'node:fs';
+fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+setInterval(() => {}, 1000);
+`);
+  bg = spawnCli(['--timeout', '30s', '--log', path.join(dir, 'islem.log'), '--', process.execPath, child]);
+  const childPid = Number(await waitForText(pidFile));
+  assert.ok(childPid > 0, 'çocuk PID okunamadı');
+  bg.kill('SIGTERM');
+  const exited = await waitExit(bg, 10000);
+  assert.equal(exited.signal, null, `süreç sinyalle öldü: ${exited.signal}`);
+  assert.equal(exited.code, 143, `çıkış kodu ${exited.code}`);
+  assert.equal(await waitDead(childPid, 7000), true, `çocuk süreç ${childPid} hâlâ yaşıyor`);
+});
+
+test('bg: çocuk bitince boruları açık tutan torun kapatılır, süre aşımı sayılmaz', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = tempDir();
+  const pidFile = path.join(dir, 'torun.pid');
+  t.after(() => {
+    try {
+      const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+      if (Number.isInteger(pid) && pid > 0) killQuiet(pid);
+    } catch {
+      // PID dosyası yoksa torun hiç başlamamıştır.
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const child = write(dir, 'torun-birak.mjs', `
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+const torun = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'inherit' });
+torun.unref();
+fs.writeFileSync(${JSON.stringify(pidFile)}, String(torun.pid));
+`);
+  const started = Date.now();
+  const r = cli(['--timeout', '20s', '--log', path.join(dir, 'islem.log'), '--', process.execPath, child], 30000);
+  const elapsed = Date.now() - started;
+  assert.equal(r.status, 0, r.stderr);
+  const out = parse(r);
+  assert.equal(out.ok, true);
+  assert.equal(out.exitCode, 0);
+  assert.equal(out.timedOut, false);
+  assert.equal(out.failedOn, null);
+  assert.ok(elapsed < 5000, `iş ${elapsed} ms sürdü`);
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  assert.ok(pid > 0, 'torun PID dosyası yazılmadı');
+  assert.equal(await waitDead(pid, 7000), true, `torun süreç ${pid} hâlâ yaşıyor`);
 });
 
 test('bg: --fail-on eşleşince iş hemen durur', (t) => {
