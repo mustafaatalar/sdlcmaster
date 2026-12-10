@@ -107,11 +107,18 @@ test('CLAUDE.md tasarım bloğunu ve çalışma kurallarını içerir', () => {
 });
 
 const BUGFIX_RULE = '- Yazılım hataları için `sdlc:bugfix` kullanılır; çözüm ekranı veya kullanım sürecini değiştirmiyorsa analiz onayı beklenmez, birleştirme için kullanıcıya sorulur.';
+const BG_RULE = '- Arka planda çalışan her iş `sdlc bg` ile, süre sınırı (`--timeout`) ve mutlak yollu girdilerle (`--input`) başlatılır; Claude\'un yazdığı betikler hata olunca durur (`set -euo pipefail`) ve girdilerini başta denetler.';
 
-test('CLAUDE.md bugfix çalışma kuralını son çalışma kuralı olarak içerir', () => {
+test('CLAUDE.md arka plan işleri kuralını birebir ve son çalışma kuralı olarak içerir', () => {
+  const lines = read('CLAUDE.md').split('\n');
+  assert.ok(lines.includes(BG_RULE), 'arka plan kuralı yok');
+  assert.equal(lines.findLastIndex((l) => l.startsWith('- ')), lines.indexOf(BG_RULE), 'arka plan kuralı son çalışma kuralı olmalı');
+});
+
+test('CLAUDE.md bugfix kuralını arka plan kuralından hemen önce içerir', () => {
   const lines = read('CLAUDE.md').split('\n');
   assert.ok(lines.includes(BUGFIX_RULE), 'bugfix çalışma kuralı yok');
-  assert.equal(lines.findLastIndex((l) => l.startsWith('- ')), lines.indexOf(BUGFIX_RULE), 'bugfix kuralı son çalışma kuralı olmalı');
+  assert.equal(lines.indexOf(BG_RULE), lines.indexOf(BUGFIX_RULE) + 1, 'arka plan kuralı bugfix kuralından sonra olmalı');
 });
 
 test('.sdlc/config.json frontendPaths alanını acceptanceCommand sonrası taşır', () => {

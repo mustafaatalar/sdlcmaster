@@ -462,3 +462,57 @@ test('upgradeProject: sdlc:bugfix geçen düzenlenmiş satır varken kural çoğ
   assert.equal((text.match(/sdlc:bugfix/g) || []).length, 1, 'ikinci bugfix satırı eklenmemeli');
   assert.ok(text.includes(custom), 'kullanıcı cümlesi korunmalı');
 });
+
+const BG_RULE = '- Arka planda çalışan her iş `sdlc bg` ile, süre sınırı (`--timeout`) ve mutlak yollu girdilerle (`--input`) başlatılır; Claude\'un yazdığı betikler hata olunca durur (`set -euo pipefail`) ve girdilerini başta denetler.';
+
+// Arka plan işleri kuralı olmayan (kuraldan önce kurulmuş) proje.
+function oldProjectWithoutBgRule() {
+  const root = tmp();
+  initProject(root, { name: 'p', testCommand: 'npm test' });
+  const claudePath = path.join(root, 'CLAUDE.md');
+  const kept = fs.readFileSync(claudePath, 'utf8').split('\n').filter((l) => !l.startsWith('- Arka planda çalışan her iş'));
+  fs.writeFileSync(claudePath, kept.join('\n'));
+  return root;
+}
+
+test('upgradeProject: eksik arka plan işleri kuralını ekler; ikinci çalıştırmada değişmez', () => {
+  const root = oldProjectWithoutBgRule();
+  const claudePath = path.join(root, 'CLAUDE.md');
+  assert.ok(!fs.readFileSync(claudePath, 'utf8').includes('sdlc bg'), 'eski projede kural olmamalı');
+
+  const r = upgradeProject(root);
+  assert.deepEqual(r.updated, ['CLAUDE.md']);
+  const lines = fs.readFileSync(claudePath, 'utf8').split('\n');
+  assert.ok(lines.includes(BG_RULE), 'arka plan kuralı eklenmemiş');
+  assert.equal(lines.findLastIndex((l) => l.startsWith('- ')), lines.indexOf(BG_RULE), 'kural son madde olmalı');
+
+  const text = fs.readFileSync(claudePath, 'utf8');
+  const again = upgradeProject(root);
+  assert.deepEqual(again.updated, []);
+  assert.equal(fs.readFileSync(claudePath, 'utf8'), text);
+});
+
+test("upgradeProject: CRLF CLAUDE.md'ye arka plan kuralını CRLF ile ekler", () => {
+  const root = oldProjectWithoutBgRule();
+  const claudePath = path.join(root, 'CLAUDE.md');
+  fs.writeFileSync(claudePath, fs.readFileSync(claudePath, 'utf8').replace(/\n/g, '\r\n'));
+
+  const r = upgradeProject(root);
+  assert.ok(r.updated.includes('CLAUDE.md'));
+  const claude = fs.readFileSync(claudePath, 'utf8');
+  assert.ok(claude.includes(`${BG_RULE}\r\n`), 'satır CRLF ile eklenmeli');
+  assert.ok(!/(^|[^\r])\n/.test(claude), 'tek başına LF kalmamalı');
+});
+
+test('upgradeProject: dosyada sdlc bg geçiyorsa arka plan kuralı eklenmez', () => {
+  const root = oldProjectWithoutBgRule();
+  const claudePath = path.join(root, 'CLAUDE.md');
+  const custom = '- Arka plan işleri `sdlc bg` ile başlatılır (ekibin kendi cümlesi).';
+  fs.appendFileSync(claudePath, `${custom}\n`);
+
+  const r = upgradeProject(root);
+  assert.ok(!r.updated.includes('CLAUDE.md'), 'CLAUDE.md değişmemeli');
+  const text = fs.readFileSync(claudePath, 'utf8');
+  assert.equal((text.match(/sdlc bg/g) || []).length, 1, 'ikinci arka plan satırı eklenmemeli');
+  assert.ok(text.includes(custom), 'kullanıcı cümlesi korunmalı');
+});

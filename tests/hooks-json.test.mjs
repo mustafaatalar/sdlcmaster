@@ -33,6 +33,7 @@ test('üç kayıt doğru eşleştirici ve dosyalarla var', () => {
   assert.deepEqual(commandsOf(bash), [
     'node "${CLAUDE_PLUGIN_ROOT}/hooks/guard-commit.mjs"',
     'node "${CLAUDE_PLUGIN_ROOT}/hooks/guard-remote.mjs"',
+    'node "${CLAUDE_PLUGIN_ROOT}/hooks/guard-bg.mjs"',
   ]);
   assert.deepEqual(commandsOf(edit), ['node "${CLAUDE_PLUGIN_ROOT}/hooks/guard-edit.mjs"']);
 });
