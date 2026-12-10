@@ -68,8 +68,8 @@ async function waitForText(file, timeoutMs = 5000) {
   throw new Error(`dosya zamanında oluşmadı: ${file}`);
 }
 
-function spawnCli(args) {
-  const child = spawn(process.execPath, [CLI, 'bg', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+function spawnCli(args, { env = process.env, nodeArgs = [] } = {}) {
+  const child = spawn(process.execPath, [...nodeArgs, CLI, 'bg', ...args], { stdio: ['ignore', 'pipe', 'pipe'], env });
   child.stdoutText = '';
   child.stderrText = '';
   child.stdout.setEncoding('utf8');
@@ -527,6 +527,54 @@ setInterval(() => {}, 1000);
   assert.ok(Array.isArray(out.tail));
   assert.equal(out.log, path.resolve(path.join(dir, 'islem.log')));
   assert.match(bg.stderrText, /Arka plan işi durduruldu \(sdlc bg sinyal aldı: SIGTERM\)\./);
+  assert.equal(await waitDead(childPid, 7000), true, `çocuk süreç ${childPid} hâlâ yaşıyor`);
+});
+
+test('bg: çocuk doğar doğmaz SIGTERM gönderse de işleyici kuruludur', { skip: process.platform === 'win32' }, async (t) => {
+  const dir = tempDir();
+  const pidFile = path.join(dir, 'cocuk.pid');
+  let bg = null;
+  t.after(() => {
+    if (bg !== null && bg.exitCode === null && bg.signalCode === null) bg.kill('SIGKILL');
+    try {
+      const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+      if (Number.isInteger(pid) && pid > 0) killQuiet(pid);
+    } catch {
+      // PID dosyası yoksa çocuk hiç başlamamıştır.
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  // process.once çağrısını geciktiren ön yükleme, çocuk doğduktan sonra işleyicinin kurulduğu
+  // pencereyi genişletir: sıra yanlışsa çocuğun hemen gönderdiği SIGTERM süreci varsayılan
+  // eylemle öldürür (işleyici henüz yokken). Sıra doğruysa işleyici çocuk doğmadan kuruludur.
+  const preload = write(dir, 'yavas-kayit.cjs', `
+const once = process.once;
+process.once = function (event, listener) {
+  if (event === 'SIGTERM') {
+    const end = Date.now() + 500;
+    while (Date.now() < end) {}
+  }
+  return once.call(this, event, listener);
+};
+`);
+  const child = write(dir, 'erken-sinyal.mjs', `
+import fs from 'node:fs';
+fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+process.kill(process.ppid, 'SIGTERM');
+setInterval(() => {}, 1000);
+`);
+  bg = spawnCli(
+    ['--timeout', '30s', '--log', path.join(dir, 'islem.log'), '--', process.execPath, child],
+    { nodeArgs: ['--require', preload] },
+  );
+  const exited = await waitExit(bg, 10000);
+  assert.equal(exited.signal, null, `süreç sinyalle öldü: ${exited.signal}`);
+  assert.equal(exited.code, 143, `çıkış kodu ${exited.code}`);
+  const out = JSON.parse(bg.stdoutText);
+  assert.equal(out.ok, false);
+  assert.equal(out.exitCode, null);
+  assert.equal(out.failedOn, 'sinyal: SIGTERM (sdlc bg durduruldu)');
+  const childPid = Number(fs.readFileSync(pidFile, 'utf8'));
   assert.equal(await waitDead(childPid, 7000), true, `çocuk süreç ${childPid} hâlâ yaşıyor`);
 });
 
