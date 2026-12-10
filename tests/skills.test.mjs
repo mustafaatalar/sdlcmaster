@@ -40,6 +40,8 @@ function commandTable() {
   // server alt eylemleri ve deploy işlemleri ayrı işleyicilerde; bayrakları orada okunur.
   table.set('server setup', functionBody(src, 'serverSetup'));
   table.set('server add-key', functionBody(src, 'serverAddKey'));
+  // bg bayraklarını cmdBg değil lib/bg.mjs'teki parseBgArgs okur; iki gövde birlikte denetlenir.
+  table.set('bg', `${table.get('bg')}\n${functionBody(read('lib/bg.mjs'), 'parseBgArgs')}`);
   const deployOps = /const DEPLOY_OPS = \[[^\]]*\];/.exec(src)?.[0] ?? '';
   table.set('deploy', [
     'cmdDeploy', 'deployOp', 'runDeployOp', 'opVerify', 'opRollback',
@@ -151,6 +153,15 @@ test('skill\'lerde anılan her sdlc.mjs alt komutu ve bayrağı CLI\'de var', ()
     }
   }
   assert.ok(seen >= 8, 'skill\'ler CLI komutlarını tam yolla anmalı');
+});
+
+test('sdlc: arka plan işleri bölümü sdlc bg, süre sınırı, girdi ve betik kurallarını anar', () => {
+  const md = skill('sdlc');
+  assert.ok(md.includes('## Arka plan işleri'), 'arka plan bölümü yok');
+  const section = md.slice(md.indexOf('## Arka plan işleri'));
+  for (const s of ['sdlc.mjs" bg', '--timeout', '--input', 'set -euo pipefail', '< /dev/null', 'timedOut', 'failedOn']) {
+    assert.ok(section.includes(s), `sdlc arka plan bölümü "${s}" içermeli`);
+  }
 });
 
 test('skill\'lerde alıntılanan hook mesajları hook kaynaklarında birebir var', () => {
