@@ -29,6 +29,17 @@ test('main üzerinde aktif iş yok', () => {
   assert.match(r.stdout, /bin[\\/]sdlc\.mjs/);
 });
 
+test('BF branch\'inde aktif iş BF ve yeni kural satırı yazılır', () => {
+  const root = makeTempRepo({ branch: 'bf/012-x' });
+  const dir = path.join(root, 'docs', 'analysis', 'bf');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'BF-012-x.md'), '# BF-012\n\nDurum: Taslak\n');
+  const r = start(root);
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /Aktif iş: BF-012 — durum: Taslak/);
+  assert.ok(r.stdout.includes("Kurallar: kod değişikliği yalnız onaylı bir CR veya BRD ya da başlatılmış bir BF branch'inde; testler geçmeden commit/push yok; main'e birleştirme yalnız `sdlc merge` ile."));
+});
+
 test('SDLC olmayan repoda çıktı yok', () => {
   const r = start(makeTempRepo({ sdlc: false }));
   assert.equal(r.code, 0);

@@ -27,6 +27,24 @@ import { sdlcRootOf, toplevelOf } from '../lib/project.mjs';
 import { runCommand } from '../lib/run.mjs';
 import { appendLesson } from '../lib/lessons.mjs';
 import {
+  BF_ONLY_MSG,
+  addApprover,
+  bfAlreadyStartedMsg,
+  bfDocMissingMsg,
+  bfInvalidApprovalLineMsg,
+  bfMergeNeedsApprovalMsg,
+  bfMergeNotStartedMsg,
+  bfNeedsApprovalMsg,
+  bfNoApprovalNeededMsg,
+  bfUnfilledMsg,
+  everRequired,
+  hasApprover,
+  hasStarter,
+  markStarted,
+  readUserApproval,
+  unfilledSections,
+} from '../lib/bugfix.mjs';
+import {
   DESIGN_REL,
   RULES_REL,
   SAMPLES_REL,
@@ -86,6 +104,7 @@ function today() {
 // Taslak ve Onaylandı set-status ile verilemez: onay yalnız approve ile (onaylayan + tarih yazılır).
 const SETTABLE_STATUSES = APPROVED_STATUSES.filter((s) => s !== 'Onaylandı');
 const APPROVE_ONLY = "Onay yalnız 'approve' ile verilir.";
+const USER_NAME_MSG = 'git user.name ayarlı değil. Önce: git config user.name "Adınız"';
 const NOT_READY = 'Bu proje SDLC\'ye hazır değil. Önce \'sdlc init\' çalıştırın.';
 
 // Hook'larla aynı kural: proje kökü, .sdlc/config.json içeren git toplevel'idir.
@@ -109,19 +128,25 @@ function hasOriginMain(root) {
   return gitRun(root, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main']).ok;
 }
 
-// Mevcut branch'in iş kalemi (CR/BRD) bilgisi:
-// { branch, cr: { kind, prefix, number, docPath (mutlak), slug, status } | null }.
+// Mevcut branch'in iş kalemi (CR/BRD/BF) bilgisi:
+// { branch, cr: { kind, prefix, number, docPath (mutlak), slug, status, userApproval } | null }.
 function currentCr(root) {
-  const { branch, kind, prefix, number, docPath, status } = crState(root);
+  const { branch, kind, prefix, number, docPath, status, userApproval } = crState(root);
   if (number === null || docPath === null) return { branch, cr: null };
   const slug = workDocSlug(docPath, prefix);
-  return { branch, cr: { kind, prefix, number, docPath, slug, status } };
+  return { branch, cr: { kind, prefix, number, docPath, slug, status, userApproval } };
 }
 
 function requireCr(root, hint) {
   const { branch, cr } = currentCr(root);
-  if (!cr) fail(`${hint} Şu anki branch: ${branch ?? '(yok)'}. Bir CR veya BRD branch'ine (cr/NNN-ad ya da brd/NNN-ad) geçin.`);
+  if (!cr) fail(`${hint} Şu anki branch: ${branch ?? '(yok)'}. Bir CR, BRD veya BF branch'ine (cr/NNN-ad, brd/NNN-ad ya da bf/NNN-ad) geçin.`);
   return { branch, ...cr };
+}
+
+// Etkin kullanıcı onayı: yalnız tam `Gerekmiyor` ve kilitsizken false; diğer her durum (eksik/geçersiz
+// değer dahil) kapalı kapı gereği Gerekiyor sayılır.
+function effectiveUserApproval(root, { branch, docPath }, md) {
+  return readUserApproval(md) !== 'Gerekmiyor' || everRequired(root, branch, rel(root, docPath));
 }
 
 const itemId = (cr) => `${cr.prefix}-${cr.number}`;
@@ -143,15 +168,15 @@ function flagOpt(opts, key) {
   return opts[key] === true;
 }
 
-// Plan 1 projesini yeni şablonlara yükseltir: yalnız hazır projede ve bir CR/BRD branch'inde çalışır, commit atmaz.
+// Plan 1 projesini yeni şablonlara yükseltir: yalnız hazır projede ve bir CR/BRD/BF branch'inde çalışır, commit atmaz.
 function cmdUpgrade(cwd) {
   const probe = gitRun(cwd, ['rev-parse', '--show-toplevel']);
   if (!probe.ok || probe.out === '') fail('Bu dizin bir git deposu değil.');
   const root = path.resolve(probe.out);
   if (!fs.existsSync(path.join(root, '.sdlc', 'config.json'))) fail(NOT_READY);
   const branch = currentBranch(root);
-  if (!/^(cr|brd)\//.test(branch ?? '')) {
-    fail(`Yükseltme yalnız cr/ veya brd/ branch'inde yapılır (şu an: ${branch ?? '(yok)'}). Önce bir CR/BRD branch'ine geçin.`);
+  if (!/^(cr|brd|bf)\//.test(branch ?? '')) {
+    fail(`Yükseltme yalnız cr/, brd/ veya bf/ branch'inde yapılır (şu an: ${branch ?? '(yok)'}). Önce bir CR, BRD veya BF branch'ine geçin.`);
   }
   return upgradeProject(root);
 }
@@ -212,6 +237,8 @@ const HAS_BASELINE_MSG = "Mevcut durum analizi zaten var; normal 'sdlc new-cr' k
 // Türün açılış koşulu sağlanmıyorsa hata mesajı, sağlanıyorsa null (main güncel, branch'ler fetch edilmiş).
 // baseline: mevcut kodlu projede baseline'ı yazacak CR (new-cr --baseline); yalnız baseline şablonken açılır.
 function openError(root, kind, branches, { baseline = false } = {}) {
+  // BF açmak için projede analiz (BRD/CR/baseline) aranmaz; hata düzeltmesi mevcut koda dayanır.
+  if (kind === 'bf') return null;
   if (baseline) return baselineIsTemplate(root) ? null : HAS_BASELINE_MSG;
   const brd = hasBrd(root, branches);
   const cr = hasNonSetupCr(root, branches);
@@ -226,11 +253,17 @@ function workTemplate(root, kind) {
   return fs.readFileSync(fs.existsSync(own) ? own : path.join(PLUGIN_TEMPLATES, ...rel), 'utf8');
 }
 
-// new-cr ve new-brd ortak akışı: temiz ağaç, fetch, main'e ff, koşul, numara, branch, doküman, INDEX.
+// new-cr, new-brd ve new-bf ortak akışı: temiz ağaç, fetch, main'e ff, koşul, numara, branch, doküman, INDEX.
+const TITLE_EXAMPLES = Object.freeze({
+  cr: 'Siparişe indirim alanı ekle',
+  brd: 'Eğitim kayıt sistemi',
+  bf: 'Sipariş toplamı yanlış hesaplanıyor',
+});
+
 function openWorkItem(cwd, kind, title, { baseline = false } = {}) {
   const { prefix, dir, branch: branchPrefix } = WORK_KINDS[kind];
   const root = requireProject(cwd);
-  if (!title) fail(`--title zorunlu. Örnek: sdlc new-${kind} --title "${kind === 'brd' ? 'Eğitim kayıt sistemi' : 'Siparişe indirim alanı ekle'}"`);
+  if (!title) fail(`--title zorunlu. Örnek: sdlc new-${kind} --title "${TITLE_EXAMPLES[kind]}"`);
   const slug = slugify(title);
   if (!slug) fail('Başlıktan geçerli bir ad üretilemedi. Harf veya rakam içeren bir başlık verin.');
   requireCleanTree(root);
@@ -278,15 +311,62 @@ function cmdNewBrd({ opts }, cwd) {
   return openWorkItem(cwd, 'brd', strOpt(opts, 'title'));
 }
 
+function cmdNewBf({ opts }, cwd) {
+  return openWorkItem(cwd, 'bf', strOpt(opts, 'title'));
+}
+
 function cmdApprove(_args, cwd) {
   const root = requireProject(cwd);
-  const cr = requireCr(root, 'Onay yalnızca bir CR veya BRD branch\'inde verilebilir.');
-  const current = readStatus(fs.readFileSync(cr.docPath, 'utf8'));
+  const cr = requireCr(root, 'Onay yalnızca bir CR, BRD veya BF branch\'inde verilebilir.');
+  const md = fs.readFileSync(cr.docPath, 'utf8');
+  const current = readStatus(md);
+  // BF'te kapsam büyüyüp Gerekiyor'a geçen işte onay, durumu değiştirmeden Onaylayan yazar.
+  if (cr.kind === 'bf' && current !== 'Taslak'
+    && hasStarter(md) && !hasApprover(md) && effectiveUserApproval(root, cr, md)) {
+    const approver = userName(root);
+    if (!approver) fail(USER_NAME_MSG);
+    const date = today();
+    try {
+      fs.writeFileSync(cr.docPath, addApprover(md, approver, date));
+    } catch (e) {
+      fail(e.message);
+    }
+    return { kind: 'bf', number: cr.number, status: current, approver, date };
+  }
   if (current !== 'Taslak') fail(`${itemId(cr)} zaten onaylı (durum: ${current ?? 'bilinmiyor'}).`);
+  // Onay gerekmeyen Taslak BF'te sahte bir onay kaydı oluşturulmaz.
+  if (cr.kind === 'bf' && !effectiveUserApproval(root, cr, md)) fail(bfNoApprovalNeededMsg(cr.number));
   const approver = userName(root);
-  if (!approver) fail('git user.name ayarlı değil. Önce: git config user.name "Adınız"');
+  if (!approver) fail(USER_NAME_MSG);
   const date = updateCrDoc(root, cr, 'Onaylandı', { approver });
   return { kind: cr.kind, number: cr.number, status: 'Onaylandı', approver, date };
+}
+
+// BF'yi onaysız başlatır: yalnız BF dalında, Taslak durumda, etkin onay Gerekmiyor ve 4-6. bölümler doluyken.
+function cmdBfStart(_args, cwd) {
+  const root = requireProject(cwd);
+  const state = crState(root);
+  if (state.kind !== 'bf') fail(BF_ONLY_MSG);
+  if (state.docPath === null) fail(bfDocMissingMsg(state.number));
+  if (state.status === null) fail('Dokümanda "Durum:" satırı bulunamadı.');
+  if (state.status !== 'Taslak') fail(bfAlreadyStartedMsg(state.number, state.status ?? 'bilinmiyor'));
+  const md = fs.readFileSync(state.docPath, 'utf8');
+  if (readUserApproval(md) === null) fail(bfInvalidApprovalLineMsg(state.number));
+  if (effectiveUserApproval(root, state, md)) fail(bfNeedsApprovalMsg(state.number));
+  if (unfilledSections(md).length > 0) fail(bfUnfilledMsg(state.number));
+  const startedBy = userName(root);
+  if (!startedBy) fail(USER_NAME_MSG);
+  const date = today();
+  let next;
+  try {
+    next = markStarted(md, startedBy, date);
+  } catch (e) {
+    fail(e.message);
+  }
+  fs.writeFileSync(state.docPath, next);
+  const title = /^# .*? — (.+)$/m.exec(md)?.[1].trim() ?? workDocSlug(state.docPath, state.prefix);
+  writeIndexRow(root, { nnn: state.number, title, status: 'Geliştirmede', date, prefix: state.prefix });
+  return { kind: 'bf', number: state.number, status: 'Geliştirmede', startedBy, date };
 }
 
 function cmdSetStatus({ opts }, cwd) {
@@ -294,7 +374,7 @@ function cmdSetStatus({ opts }, cwd) {
   const status = strOpt(opts, 'status');
   if (status === 'Onaylandı') fail(APPROVE_ONLY);
   if (!status || !SETTABLE_STATUSES.includes(status)) fail(`--status şu değerlerden biri olmalı: ${SETTABLE_STATUSES.join(', ')}`);
-  const cr = requireCr(root, 'Durum yalnızca bir CR veya BRD branch\'inde değiştirilebilir.');
+  const cr = requireCr(root, 'Durum yalnızca bir CR, BRD veya BF branch\'inde değiştirilebilir.');
   if (readStatus(fs.readFileSync(cr.docPath, 'utf8')) === 'Taslak') fail(APPROVE_ONLY);
   updateCrDoc(root, cr, status);
   return { kind: cr.kind, number: cr.number, status };
@@ -303,6 +383,14 @@ function cmdSetStatus({ opts }, cwd) {
 function cmdStatus(_args, cwd) {
   const root = requireProject(cwd);
   const { branch, cr } = currentCr(root);
+  let userApproval = null;
+  if (cr && cr.kind === 'bf') {
+    const md = fs.readFileSync(cr.docPath, 'utf8');
+    // Tek yönlü kilidi de yansıt: etkin onay gerekiyor ama Onaylayan yoksa durum bekliyor'dur.
+    userApproval = effectiveUserApproval(root, { branch, docPath: cr.docPath }, md) && !hasApprover(md)
+      ? 'bekliyor'
+      : cr.userApproval;
+  }
   return {
     project: loadConfig(root).name,
     branch,
@@ -312,6 +400,7 @@ function cmdStatus(_args, cwd) {
       number: cr.number,
       docPath: rel(root, cr.docPath),
       status: cr.status,
+      ...(cr.kind === 'bf' ? { userApproval } : {}),
     },
     design: readDesign(root),
   };
@@ -319,10 +408,16 @@ function cmdStatus(_args, cwd) {
 
 function cmdMerge(_args, cwd) {
   const root = requireProject(cwd);
-  const { branch, ...cr } = requireCr(root, 'Birleştirme yalnızca bir CR veya BRD branch\'inden yapılabilir.');
-  const status = readStatus(fs.readFileSync(cr.docPath, 'utf8'));
+  const { branch, ...cr } = requireCr(root, 'Birleştirme yalnızca bir CR, BRD veya BF branch\'inden yapılabilir.');
+  const md = fs.readFileSync(cr.docPath, 'utf8');
+  const status = readStatus(md);
+  if (cr.kind === 'bf' && status === 'Taslak') fail(bfMergeNotStartedMsg(cr.number));
   if (!APPROVED_STATUSES.includes(status)) {
     fail(`${itemId(cr)} onaylanmadan birleştirilemez (durum: ${status ?? 'bilinmiyor'}). Önce 'sdlc approve' çalıştırın.`);
+  }
+  // Onay bekleyen Gerekiyor BF dala geçmeden reddedilir; kullanıcı BF dalında kalır.
+  if (cr.kind === 'bf' && effectiveUserApproval(root, { branch, docPath: cr.docPath }, md) && !hasApprover(md)) {
+    fail(bfMergeNeedsApprovalMsg(cr.number));
   }
   requireCleanTree(root);
   const config = loadConfig(root);
@@ -429,13 +524,13 @@ function cmdDesignStatus(_args, cwd) {
 // Eksik tasarım dosyalarını eklenti şablonlarından kopyalar; var olanlara dokunmaz, commit atmaz.
 function cmdDesignInit(_args, cwd) {
   const root = requireProject(cwd);
-  requireCr(root, "Tasarım dosyaları yalnız bir CR veya BRD branch'inde oluşturulabilir.");
+  requireCr(root, "Tasarım dosyaları yalnız bir CR, BRD veya BF branch'inde oluşturulabilir.");
   return { created: copyDesignTemplates(root) };
 }
 
 function cmdDesignPaths({ opts }, cwd) {
   const root = requireProject(cwd);
-  requireCr(root, 'Ön yüz yolları yalnız bir CR veya BRD branch\'inde değiştirilebilir.');
+  requireCr(root, 'Ön yüz yolları yalnız bir CR, BRD veya BF branch\'inde değiştirilebilir.');
   if (typeof opts.set !== 'string') fail('--set zorunlu. Örnek: sdlc design-paths --set "web/,app/ui/"');
   const frontendPaths = opts.set.split(',').map((s) => s.trim()).filter((s) => s !== '');
   try {
@@ -551,7 +646,7 @@ function cmdDesignOpen({ positional }, cwd) {
 
 function cmdAcCheck(_args, cwd) {
   const root = requireProject(cwd);
-  const cr = requireCr(root, 'Kabul kriterleri yalnızca bir CR veya BRD branch\'inde kontrol edilebilir.');
+  const cr = requireCr(root, 'Kabul kriterleri yalnızca bir CR, BRD veya BF branch\'inde kontrol edilebilir.');
   const { required, missing } = checkAcCoverage(root, cr.docPath, loadConfig(root).testPaths);
   if (missing.length) fail(`Testi olmayan kabul kriterleri: ${missing.join(', ')}`);
   return { kind: cr.kind, required, missing };
@@ -609,7 +704,7 @@ async function cmdPreview({ opts }, cwd) {
 
   const approval = approvalError(crState(root));
   if (approval !== null) fail(approval);
-  const cr = requireCr(root, 'Önizleme yalnızca bir CR veya BRD branch\'inde çalışır.');
+  const cr = requireCr(root, 'Önizleme yalnızca bir CR, BRD veya BF branch\'inde çalışır.');
   if (!config.acceptanceCommand) fail(NO_ACCEPTANCE_MSG);
   const { file, deploy, violations } = dockerContract(root);
   if (violations.length) fail(violations.join('\n'));
@@ -985,6 +1080,8 @@ export const COMMANDS = {
   init: cmdInit,
   'new-cr': cmdNewCr,
   'new-brd': cmdNewBrd,
+  'new-bf': cmdNewBf,
+  'bf-start': cmdBfStart,
   approve: cmdApprove,
   'set-status': cmdSetStatus,
   status: cmdStatus,

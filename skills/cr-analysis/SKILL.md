@@ -19,7 +19,9 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
 
 ## Adımlar
 
-1. İsteği anla. Eksik bilgi varsa kısa, tek seferde birkaç soru sor. Kısa bir başlık belirle.
+1. İsteği anla. Eksik bilgi varsa kısa, tek seferde birkaç soru sor. Kısa bir başlık belirle. Anlatılan şey
+   yeni bir istek değil, sistemin kararlaştırılmış davranışı yapmaması (yazılım hatası) ise CR açma; `bugfix`
+   skill'ine geç.
 2. İstek ekranlara (ön yüze) dokunuyorsa önce `node "<eklenti>/bin/sdlc.mjs" design-status` çalıştır:
    `frontendCode` `true` (ya da `frontendPaths` boş ama ön yüz dosyaları görünüyor) ve `design.exists`
    `false` ise önce `ui-design` (Kip 2: mevcut ön yüzden tasarım çıkarma) ile tasarımı onaylatıp ana sürüme al, sonra bu adıma dön.

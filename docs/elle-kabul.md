@@ -166,3 +166,51 @@ Sonuç: Bekliyor (Windows)
 
 Sonuç: Bekliyor (macOS)
 Sonuç: Bekliyor (Windows)
+
+## Senaryo 19: Onaysız hata düzeltmesi (BF)
+
+- Bir hata bilinen bir projede (ör. sipariş toplamı indirimi iki kez düşüyor) Claude'a yazın: `Sipariş toplamı yanlış çıkıyor, indirim iki kez düşülüyor.`
+- Beklenen görünür sonuç: Claude önce hatayı inceler ve "Bu bir hata; BF-NNN olarak düzeltiyorum." der. `docs/analysis/bf/BF-NNN-...md` dokümanını belirti, tekrarlama adımları, beklenen davranış, kök neden, çözüm ve etkiyle doldurur; `Kullanıcı onayı: Gerekmiyor` yazar. Onay sormadan kısa bir bilgi verir ve `sdlc bf-start` ile düzeltmeye başlar (dokümanda `Başlatan:` görünür, `Onaylayan:` görünmez). Önce hatayı yakalayan başarısız bir test, sonra düzeltme yazılır; plan dosyası yazılmaz, baseline değişmez. Kod incelemesi yapılır. Sonunda sade bir rapor verir ve "Ana sürüme birleştireyim mi?" diye sorar.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
+
+## Senaryo 20: Onay gerektiren hata düzeltmesi
+
+- Claude'a yazın: `Fatura listesinde KDV sütunu boş görünüyor; KDV'yi göremiyoruz.` (düzeltmesi ekrana yeni bir sütun eklemeyi gerektiren bir durum).
+- Beklenen görünür sonuç: Claude BF açar ve `Kullanıcı onayı: Gerekiyor` yazar; ekranda neyin değişeceğini özetleyip açık onay ister. Onay gelmeden ön yüz veya uygulama dosyalarına yazma, BF henüz başlatılmadığı mesajıyla engellenir. Onaydan sonra dokümanda `Onaylayan:` görünür ve düzeltme tasarım kurallarına göre yapılır.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
+
+## Senaryo 21: Düzeltme sırasında kapsam büyür
+
+- Senaryo 19'daki gibi onaysız başlamış bir BF'te, düzeltme sırasında ekranın da değişmesi gerektiği ortaya çıkacak bir durum seçin (ör. hatalı alanın ekranda ayrıca bir uyarı mesajı göstermesi gerekiyor).
+- Beklenen görünür sonuç: Claude durur, dokümanda `Kullanıcı onayı: Gerekiyor` yazar ve kullanıcıya sade dille onay sorar. Onay gelene kadar kod yazma "ekranı veya kullanım sürecini değiştiriyor; koda devam etmeden önce kullanıcının onayı gerekiyor" mesajıyla engellenir. Onaydan sonra düzeltme devam eder.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
+
+## Senaryo 22: Değişiklik olarak sınıflandırılan istek
+
+- Claude'a yazın: `Sipariş ekranında indirimi yüzde yerine tutar olarak girebilelim.`
+- Beklenen görünür sonuç: Claude bunun bir hata değil yeni bir istek olduğunu söyler ve BF değil CR açar (`cr-analysis`); analiz onayı istenir. Durum belirsiz olsaydı "Bu, sistemin bugün yapması gerekip yapmadığı bir şey mi, yoksa yeni bir istek mi?" diye sorardı.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
+
+## Senaryo 23: BF birleştirme sorusu
+
+- Senaryo 19'daki BF bittikten sonra Claude'un "Ana sürüme birleştireyim mi?" sorusuna `tamam` yazın, ardından `evet, birleştir` yazın.
+- Beklenen görünür sonuç: "tamam" cevabında Claude birleştirmez, soruyu açıkça tekrarlar. "evet, birleştir" cevabında birleştirir, testler yeniden çalışır ve sonuç sade dille söylenir; `INDEX.md` satırı ve BF dokümanı güncel durumu gösterir.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)
+
+## Senaryo 24: Kullanıcı onay vermez
+
+- Senaryo 20'deki gibi onay gerektiren bir BF'te Claude onay istediğinde `Hayır, ekranı değiştirme, yalnız hatayı düzelt.` yazın. Ayrıca Senaryo 21'deki gibi kapsamı büyüyen bir BF'te onay sorusuna `Hayır, ekran aynı kalsın.` yazın.
+- Beklenen görünür sonuç: İlk durumda Claude dokümanın çözüm ve ekran etkisi bölümlerini ekranı değiştirmeyen daha dar bir düzeltmeye göre yeniden yazar, yeni özeti gösterir ve bu dar düzeltme için açık onay ister; onay gelince düzeltmeye başlar (dokümanda `Onaylayan:` görünür). İkinci durumda `Kullanıcı onayı: Gerekiyor` satırı henüz kaydedilmediyse Claude satırı `Gerekmiyor`'a geri alır, ekranı değiştirmeden yalnız hatayı düzelteceğini söyler ve devam eder; satır kaydedildiyse onaysız devam edemeyeceğini sade dille anlatır ve iki yol sunar: ekran değişikliği için ayrı bir CR ya da dar düzeltme için onay. Hiçbir durumda onay kapısı aşılmaz, `Kullanıcı onayı:` satırına `Gerekmiyor` veya `Gerekiyor` dışında bir değer yazılmaz.
+
+Sonuç: Bekliyor (macOS)
+Sonuç: Bekliyor (Windows)

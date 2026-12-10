@@ -100,7 +100,10 @@ test('new-cr: fetch ile gelen uzak cr/006-y varken 007 verir', () => {
 
 test('approve: doküman ve INDEX güncellenir; main ve geçersiz durumda hata', () => {
   const dir = project();
-  assert.equal(sdlc(dir, 'approve').status, 1);
+  const outside = sdlc(dir, 'approve');
+  assert.equal(outside.status, 1);
+  assert.match(outside.stderr, /Onay yalnızca bir CR, BRD veya BF branch'inde verilebilir\./);
+  assert.match(outside.stderr, /Bir CR, BRD veya BF branch'ine \(cr\/NNN-ad, brd\/NNN-ad ya da bf\/NNN-ad\) geçin\./);
   json(sdlc(dir, 'new-cr', '--title', 'Onay Deneme'));
   const r = json(sdlc(dir, 'approve'));
   assert.equal(r.number, '001');

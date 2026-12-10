@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { initProject } from '../lib/init.mjs';
+import { initProject, upgradeProject } from '../lib/init.mjs';
 import { makeTempRepo, git } from './helpers.mjs';
 import { loadConfig } from '../lib/config.mjs';
 import { readStatus } from '../lib/analysis.mjs';
@@ -387,4 +387,78 @@ test('CLI init --upgrade: CRLF CLAUDE.md satır sonlarını korur', () => {
   assert.ok(claude.includes(`${DESIGN_RULE_1}\r\n`), 'birinci kural CRLF ile bitmeli');
   assert.ok(claude.includes(`${DESIGN_RULE_2}\r\n`), 'ikinci kural CRLF ile bitmeli');
   assert.ok(!/(^|[^\r])\n/.test(claude), 'tek başına LF kalmamalı');
+});
+
+const BUGFIX_RULE = '- Yazılım hataları için `sdlc:bugfix` kullanılır; çözüm ekranı veya kullanım sürecini değiştirmiyorsa analiz onayı beklenmez, birleştirme için kullanıcıya sorulur.';
+const BF_TEMPLATE = 'docs/analysis/bf/_SABLON.md';
+
+// BF şablonu ve bugfix çalışma kuralı olmayan eski proje.
+function oldProjectWithoutBugfix() {
+  const root = tmp();
+  initProject(root, { name: 'p', testCommand: 'npm test' });
+  fs.rmSync(path.join(root, ...BF_TEMPLATE.split('/')));
+  const claudePath = path.join(root, 'CLAUDE.md');
+  const kept = fs.readFileSync(claudePath, 'utf8').split('\n').filter((l) => !l.startsWith('- Yazılım hataları için `sdlc:bugfix`'));
+  fs.writeFileSync(claudePath, kept.join('\n'));
+  return root;
+}
+
+test('upgradeProject: eksik BF şablonunu ve bugfix kuralını ekler; ikinci çalıştırmada değişmez', () => {
+  const root = oldProjectWithoutBugfix();
+  const bfPath = path.join(root, ...BF_TEMPLATE.split('/'));
+  const claudePath = path.join(root, 'CLAUDE.md');
+  assert.equal(fs.existsSync(bfPath), false);
+
+  const r = upgradeProject(root);
+  assert.deepEqual(r.updated.sort(), [BF_TEMPLATE, 'CLAUDE.md'].sort());
+  assert.match(fs.readFileSync(bfPath, 'utf8'), /^# BF-\{\{NNN\}\} — \{\{BASLIK\}\}$/m);
+  const lines = fs.readFileSync(claudePath, 'utf8').split('\n');
+  assert.ok(lines.includes(BUGFIX_RULE), 'bugfix kuralı eklenmemiş');
+  assert.equal(lines.findLastIndex((l) => l.startsWith('- ')), lines.indexOf(BUGFIX_RULE), 'kural son madde olmalı');
+
+  const bfText = fs.readFileSync(bfPath, 'utf8');
+  const claudeText = fs.readFileSync(claudePath, 'utf8');
+  const again = upgradeProject(root);
+  assert.ok(!again.updated.includes(BF_TEMPLATE), 'ikinci çalıştırma BF şablonunu güncellememeli');
+  assert.ok(!again.updated.includes('CLAUDE.md'), 'ikinci çalıştırma CLAUDE.md\'yi güncellememeli');
+  assert.equal(fs.readFileSync(bfPath, 'utf8'), bfText);
+  assert.equal(fs.readFileSync(claudePath, 'utf8'), claudeText);
+});
+
+test("upgradeProject: CRLF CLAUDE.md'ye bugfix kuralını CRLF ile ekler", () => {
+  const root = oldProjectWithoutBugfix();
+  const claudePath = path.join(root, 'CLAUDE.md');
+  fs.writeFileSync(claudePath, fs.readFileSync(claudePath, 'utf8').replace(/\n/g, '\r\n'));
+
+  const r = upgradeProject(root);
+  assert.ok(r.updated.includes('CLAUDE.md'));
+  const claude = fs.readFileSync(claudePath, 'utf8');
+  assert.ok(claude.includes(`${BUGFIX_RULE}\r\n`), 'satır CRLF ile eklenmeli');
+  assert.ok(!/(^|[^\r])\n/.test(claude), 'tek başına LF kalmamalı');
+});
+
+test('upgradeProject: var olan değiştirilmiş BF şablonuna dokunmaz', () => {
+  const root = oldProjectWithoutBugfix();
+  const bfPath = path.join(root, ...BF_TEMPLATE.split('/'));
+  const custom = '# Özel BF şablonu\n\nEkibin kendi şablonu korunmalı.\n';
+  fs.writeFileSync(bfPath, custom);
+
+  const r = upgradeProject(root);
+  assert.ok(!r.updated.includes(BF_TEMPLATE), 'mevcut BF şablonu güncellenmemeli');
+  assert.equal(fs.readFileSync(bfPath, 'utf8'), custom);
+});
+
+test('upgradeProject: sdlc:bugfix geçen düzenlenmiş satır varken kural çoğaltılmaz', () => {
+  const root = oldProjectWithoutBugfix();
+  const claudePath = path.join(root, 'CLAUDE.md');
+  const custom = '- Hatalar için sdlc:bugfix kullanılır (ekibin kendi cümlesi).';
+  const lines = fs.readFileSync(claudePath, 'utf8').split('\n');
+  lines.splice(lines.findLastIndex((l) => l.startsWith('- ')) + 1, 0, custom);
+  fs.writeFileSync(claudePath, lines.join('\n'));
+
+  const r = upgradeProject(root);
+  assert.ok(!r.updated.includes('CLAUDE.md'), 'CLAUDE.md değişmemeli');
+  const text = fs.readFileSync(claudePath, 'utf8');
+  assert.equal((text.match(/sdlc:bugfix/g) || []).length, 1, 'ikinci bugfix satırı eklenmemeli');
+  assert.ok(text.includes(custom), 'kullanıcı cümlesi korunmalı');
 });

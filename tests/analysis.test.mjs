@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   crNumberFromBranch, findCrDoc, readStatus, setStatus, extractAcIds,
   nextCrNumber, slugify, upsertIndexRow, APPROVED_STATUSES, markLive,
+  WORK_KINDS, workItemFromBranch, hasBrd, hasNonSetupCr,
 } from '../lib/analysis.mjs';
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-an-')); }
@@ -105,6 +106,42 @@ test('upsertIndexRow: eski 4 sütunlu INDEX ilk güncellemede 5 sütuna yükselt
 
 test('APPROVED_STATUSES', () => {
   assert.deepEqual([...APPROVED_STATUSES], ['Onaylandı', 'Geliştirmede', 'Önizlemede', 'Canlıda (dev)']);
+});
+
+test('bf iş türü: WORK_KINDS, dal ayrıştırma, ortak numara ve INDEX satırı', () => {
+  assert.deepEqual(WORK_KINDS.bf, { kind: 'bf', prefix: 'BF', dir: 'docs/analysis/bf', branch: 'bf' });
+  assert.deepEqual(workItemFromBranch('bf/012-toplam'), { kind: 'bf', number: '012', prefix: 'BF' });
+  assert.equal(workItemFromBranch('bf/12-toplam'), null);
+
+  const root = tmp();
+  const dir = path.join(root, 'docs', 'analysis', 'bf');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'BF-012-toplam.md'), '# BF-012 — Toplam\n');
+  assert.equal(nextCrNumber(root, []), '013');
+  const out = upsertIndexRow('# Index\n', { nnn: '012', title: 'Toplam', status: 'Taslak', date: '2026-12-09', prefix: 'BF' });
+  assert.match(out, /^\| BF-012 \| Toplam \| Taslak \| 2026-12-09 \| \|$/m);
+});
+
+test('yalnız BF olan proje BRD/CR var sayılmaz; numara sırası ortaktır', () => {
+  const root = tmp();
+  const dir = path.join(root, 'docs', 'analysis', 'bf');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'BF-004-hata.md'), '# BF-004\n');
+  assert.equal(hasBrd(root, []), false);
+  assert.equal(hasNonSetupCr(root, []), false);
+  assert.equal(nextCrNumber(root, ['bf/012-toplam']), '013');
+});
+
+test('markLive: BF işi de Canlıda (dev) olur', () => {
+  const root = tmp();
+  const dir = path.join(root, 'docs', 'analysis', 'bf');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'BF-012-toplam.md'), '# BF-012 — Toplam\n\nDurum: Geliştirmede\n');
+  const index = '# Index\n\n| No | Başlık | Durum | Tarih | Etkilenen modüller |\n|---|---|---|---|---|\n'
+    + '| BF-012 | Toplam | Geliştirmede | 2026-12-09 | |\n';
+  fs.writeFileSync(path.join(root, 'docs', 'analysis', 'INDEX.md'), index);
+  assert.deepEqual(markLive(root, '2026-12-10'), ['BF-012']);
+  assert.equal(readStatus(fs.readFileSync(path.join(dir, 'BF-012-toplam.md'), 'utf8')), 'Canlıda (dev)');
 });
 
 test('markLive: onaylı/geliştirmede/önizlemede işler Canlıda (dev) olur; Taslak ve 000 değişmez', () => {

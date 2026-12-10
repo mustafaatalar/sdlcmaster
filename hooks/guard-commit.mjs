@@ -30,7 +30,7 @@ if (ops.length === 0) process.exit(0);
 
 const baseCwd = fromGitBashPath(input.cwd || process.cwd());
 const PUSH_MAIN_MSG = "main'e doğrudan push yapılamaz; birleştirme 'sdlc merge' ile yapılır.";
-const MAIN_MSG = "main branch'ine doğrudan commit/merge yapılamaz. Değişiklikler cr/ veya brd/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur.";
+const MAIN_MSG = "main branch'ine doğrudan commit/merge yapılamaz. Değişiklikler cr/, brd/ veya bf/ branch'inde yapılır, main'e birleştirme deploy akışıyla olur.";
 
 const configs = new Map();
 const testResults = new Map();

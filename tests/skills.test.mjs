@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SKILLS = ['sdlc', 'brd-analysis', 'cr-analysis', 'baseline-analysis', 'project-feedback', 'project-init', 'deploy', 'server-setup', 'ui-design'];
+const SKILLS = ['sdlc', 'brd-analysis', 'cr-analysis', 'baseline-analysis', 'bugfix', 'project-feedback', 'project-init', 'deploy', 'server-setup', 'ui-design'];
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const skill = (name) => read(`skills/${name}/SKILL.md`);
 
@@ -79,6 +79,24 @@ test('sdlc: superpowers:writing-plans ve diğer skill yönlendirmeleri geçer', 
   }
   const desc = frontmatter(md).description;
   for (const s of ['CR', 'change request', 'şunu istiyorum', 'yeni özellik']) assert.ok(desc.includes(s), `description "${s}" içermeli`);
+});
+
+test('bugfix: hatayı tekrarlar, onay kararını verir, kapsamı korur ve birleştirme sorar', () => {
+  const md = skill('bugfix');
+  for (const s of [
+    'superpowers:systematic-debugging', 'new-bf --title', 'bf-start',
+    'Kullanıcı onayı: Gerekmiyor', 'Kullanıcı onayı: Gerekiyor', 'Emin değilsen Gerekiyor seç',
+    'plan dosyası yazılmaz', 'Baseline güncellenmez', 'ac-check', 'Kod incelemesi (zorunlu',
+    'Ana sürüme birleştireyim mi?', 'superpowers:test-driven-development', 'cr-analysis', 'lesson',
+  ]) {
+    assert.ok(md.includes(s), `bugfix "${s}" içermeli`);
+  }
+});
+
+test('sdlc ve cr-analysis yazılım hatasını bugfix\'e yönlendirir', () => {
+  const sdlcMd = skill('sdlc');
+  for (const s of ['bugfix', 'bf/']) assert.ok(sdlcMd.includes(s), `sdlc "${s}" içermeli`);
+  assert.ok(skill('cr-analysis').includes('bugfix'), 'cr-analysis "bugfix" içermeli');
 });
 
 test('akış boşlukları: durum yönlendirmesi, push, onay koruması', () => {
