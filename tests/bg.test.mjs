@@ -9,6 +9,7 @@ import {
   BgError,
   DEFAULT_FAIL_ON,
   formatDuration,
+  normalizeBgPaths,
   parseBgArgs,
   parseDuration,
   resolveProgram,
@@ -68,13 +69,21 @@ async function waitForText(file, timeoutMs = 5000) {
 }
 
 function spawnCli(args) {
-  return spawn(process.execPath, [CLI, 'bg', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [CLI, 'bg', ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  child.stdoutText = '';
+  child.stderrText = '';
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => { child.stdoutText += chunk; });
+  child.stderr.on('data', (chunk) => { child.stderrText += chunk; });
+  return child;
 }
 
+// 'close' stdio'nun da kapandığını garanti eder: JSON ve özet satırları o zaman tamamdır.
 function waitExit(child, timeoutMs = 10000) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`süreç ${timeoutMs} ms içinde bitmedi`)), timeoutMs);
-    child.once('exit', (code, signal) => {
+    child.once('close', (code, signal) => {
       clearTimeout(timer);
       resolve({ code, signal });
     });
@@ -148,8 +157,39 @@ test('DEFAULT_FAIL_ON: kabuk/araç hata satırlarını yakalar, normal satırı 
   assert.equal(DEFAULT_FAIL_ON.test('cat: c3-task1.md: No such file or directory'), true);
   assert.equal(DEFAULT_FAIL_ON.test('sh: line 1: foo: command not found'), true);
   assert.equal(DEFAULT_FAIL_ON.test('bash: ./x: Permission denied'), true);
+  // Boşluklu, ASCII dışı harfli ve Windows sürücülü betik yolları: "<yol>: line N: <hata>" biçimi.
+  assert.equal(DEFAULT_FAIL_ON.test('/a/sub dir/run.sh: line 2: c3.md: No such file or directory'), true);
+  assert.equal(DEFAULT_FAIL_ON.test('/home/Ömer/run.sh: line 2: x: command not found'), true);
+  assert.equal(DEFAULT_FAIL_ON.test('C:\\Users\\Ali Veli\\run.sh: line 3: y: No such file or directory'), true);
+  // bash/coreutils'in Türkçe yerel ayar çıktıları.
+  assert.equal(DEFAULT_FAIL_ON.test('cat: x: Böyle bir dosya ya da dizin yok'), true);
   assert.equal(DEFAULT_FAIL_ON.test('merhaba'), false);
   assert.equal(DEFAULT_FAIL_ON.test('test: No such file or directory bulundu'), false);
+  assert.equal(DEFAULT_FAIL_ON.test('expected file to exist: No such file or directory in message'), false);
+});
+
+test('normalizeBgPaths: win32\'de Git Bash yollarını --input, --cwd ve --log için çevirir', () => {
+  const o = normalizeBgPaths({
+    timeout: 1000,
+    inputs: ['/c/Users/x/görev.md', '/tmp/x'],
+    failOn: [],
+    defaultFailOn: true,
+    cwd: '/c/Users/x/proje',
+    log: '/d/işlem.log',
+    program: 'node',
+    args: [],
+  }, 'win32');
+  assert.deepEqual(o.inputs, ['C:/Users/x/görev.md', '/tmp/x']);
+  assert.equal(o.cwd, 'C:/Users/x/proje');
+  assert.equal(o.log, 'D:/işlem.log');
+  assert.equal(o.program, 'node');
+});
+
+test('normalizeBgPaths: win32 dışında yollara dokunmaz', () => {
+  const o = normalizeBgPaths({ inputs: ['/c/x'], cwd: '/c/y', log: '/c/z' }, 'darwin');
+  assert.deepEqual(o.inputs, ['/c/x']);
+  assert.equal(o.cwd, '/c/y');
+  assert.equal(o.log, '/c/z');
 });
 
 test('runBg: ön denetim hatasını reddeder', async () => {
@@ -332,6 +372,22 @@ test('bg: varsayılan günlük yolu ve son 20 satır', (t) => {
   assert.equal(out.tail[19], 'satir 25');
 });
 
+test('bg: aynı anda başlayan işlerin varsayılan günlük yolları ayrışır', async (t) => {
+  const opts = () => ({
+    timeout: 5000, inputs: [], failOn: [], defaultFailOn: true, cwd: null, log: null,
+    program: process.execPath, args: ['-e', ''],
+  });
+  const [a, b] = await Promise.all([runBg(opts()), runBg(opts())]);
+  t.after(() => {
+    for (const file of [a.log, b.log]) fs.rmSync(file, { force: true });
+  });
+  assert.notEqual(a.log, b.log);
+  // <YYYYMMDD-HHMMSS>-<pid>-<4 hex>-<program>.log
+  const name = path.basename(a.log);
+  const program = path.basename(process.execPath).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(name, new RegExp(`^\\d{8}-\\d{6}-${process.pid}-[0-9a-f]{4}-${program}\\.log$`));
+});
+
 test('bg: çocuğun hata kodu çıkış kodu olarak aktarılır', (t) => {
   const dir = tempDir();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -444,6 +500,16 @@ setInterval(() => {}, 1000);
   const exited = await waitExit(bg, 10000);
   assert.equal(exited.signal, null, `süreç sinyalle öldü: ${exited.signal}`);
   assert.equal(exited.code, 143, `çıkış kodu ${exited.code}`);
+  assert.equal(bg.stdoutText.trim().split(/\r?\n/).length, 1, bg.stdoutText);
+  const out = JSON.parse(bg.stdoutText);
+  assert.equal(out.ok, false);
+  assert.equal(out.exitCode, null);
+  assert.equal(out.timedOut, false);
+  assert.equal(out.failedOn, 'sinyal: SIGTERM (sdlc bg durduruldu)');
+  assert.equal(typeof out.durationSec, 'number');
+  assert.ok(Array.isArray(out.tail));
+  assert.equal(out.log, path.resolve(path.join(dir, 'islem.log')));
+  assert.match(bg.stderrText, /Arka plan işi durduruldu \(sdlc bg sinyal aldı: SIGTERM\)\./);
   assert.equal(await waitDead(childPid, 7000), true, `çocuk süreç ${childPid} hâlâ yaşıyor`);
 });
 

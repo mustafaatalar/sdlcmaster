@@ -25,7 +25,7 @@ import { branchNames, currentBranch, gitRun, gitSpawn, unpushedFiles, userName }
 import { loadConfig, projectSlug, validateFrontendPaths } from '../lib/config.mjs';
 import { sdlcRootOf, toplevelOf } from '../lib/project.mjs';
 import { runCommand } from '../lib/run.mjs';
-import { BgError, formatDuration, parseBgArgs, runBg } from '../lib/bg.mjs';
+import { BG_SIGNAL, BgError, SIGNAL_CODES, formatDuration, parseBgArgs, runBg } from '../lib/bg.mjs';
 import { appendLesson } from '../lib/lessons.mjs';
 import {
   BF_ONLY_MSG,
@@ -80,7 +80,10 @@ async function cmdBg({ raw }, cwd) {
     const opts = parseBgArgs(raw);
     if (opts.cwd === null) opts.cwd = cwd;
     const result = await runBg(opts);
-    if (result.timedOut) {
+    const stoppedBySignal = result[BG_SIGNAL];
+    if (stoppedBySignal !== undefined) {
+      process.stderr.write(`Arka plan işi durduruldu (sdlc bg sinyal aldı: ${stoppedBySignal}).\n`);
+    } else if (result.timedOut) {
       process.stderr.write(`Arka plan işi süre sınırını (${formatDuration(opts.timeout)}) aştı ve durduruldu.\n`);
     } else if (result.failedOn !== null) {
       process.stderr.write(`Arka plan işi hata verdiği için durduruldu: ${result.failedOn}\n`);
@@ -89,7 +92,9 @@ async function cmdBg({ raw }, cwd) {
     } else {
       process.stderr.write(`Arka plan işi bitti (${result.durationSec} sn, çıkış 0).\n`);
     }
-    const exitCode = result.timedOut ? 124 : result.failedOn !== null ? 1 : (result.exitCode ?? 1);
+    const exitCode = stoppedBySignal !== undefined
+      ? 128 + SIGNAL_CODES[stoppedBySignal]
+      : result.timedOut ? 124 : result.failedOn !== null ? 1 : (result.exitCode ?? 1);
     return { [BG_OUTCOME]: true, result, exitCode };
   } catch (e) {
     if (e instanceof BgError) fail(e.message);
