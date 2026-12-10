@@ -25,6 +25,7 @@ import { branchNames, currentBranch, gitRun, gitSpawn, unpushedFiles, userName }
 import { loadConfig, projectSlug, validateFrontendPaths } from '../lib/config.mjs';
 import { sdlcRootOf, toplevelOf } from '../lib/project.mjs';
 import { runCommand } from '../lib/run.mjs';
+import { BgError, formatDuration, parseBgArgs, precheck, runBg } from '../lib/bg.mjs';
 import { appendLesson } from '../lib/lessons.mjs';
 import {
   BF_ONLY_MSG,
@@ -69,6 +70,32 @@ class CliError extends Error {}
 
 function fail(msg) {
   throw new CliError(msg);
+}
+
+const BG_OUTCOME = Symbol('bg-outcome');
+
+// bg ham argv ister, kendi çıkış kodunu belirler ve JSON'u main yazar.
+async function cmdBg({ raw }, cwd) {
+  try {
+    const opts = parseBgArgs(raw);
+    if (opts.cwd === null) opts.cwd = cwd;
+    precheck(opts);
+    const result = await runBg(opts);
+    if (result.timedOut) {
+      process.stderr.write(`Arka plan işi süre sınırını (${formatDuration(opts.timeout)}) aştı ve durduruldu.\n`);
+    } else if (result.failedOn !== null) {
+      process.stderr.write(`Arka plan işi hata verdiği için durduruldu: ${result.failedOn}\n`);
+    } else if (result.exitCode !== 0) {
+      process.stderr.write(`Arka plan işi hata ile bitti (çıkış ${result.exitCode}).\n`);
+    } else {
+      process.stderr.write(`Arka plan işi bitti (${result.durationSec} sn, çıkış 0).\n`);
+    }
+    const exitCode = result.timedOut ? 124 : result.failedOn !== null ? 1 : (result.exitCode ?? 1);
+    return { [BG_OUTCOME]: true, result, exitCode };
+  } catch (e) {
+    if (e instanceof BgError) fail(e.message);
+    throw e;
+  }
 }
 
 export function parseArgs(argv) {
@@ -1077,6 +1104,7 @@ async function cmdDeploy({ opts }, cwd) {
 }
 
 export const COMMANDS = {
+  bg: cmdBg,
   init: cmdInit,
   'new-cr': cmdNewCr,
   'new-brd': cmdNewBrd,
@@ -1112,6 +1140,10 @@ export function main(argv, cwd = process.cwd()) {
     return 1;
   }
   const ok = (result) => {
+    if (result?.[BG_OUTCOME]) {
+      process.stdout.write(JSON.stringify(result.result) + '\n');
+      return result.exitCode;
+    }
     process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     return 0;
   };
@@ -1120,7 +1152,7 @@ export function main(argv, cwd = process.cwd()) {
     return 1;
   };
   try {
-    const result = handler(parseArgs(rest), cwd);
+    const result = sub === 'bg' ? handler({ raw: rest }, cwd) : handler(parseArgs(rest), cwd);
     return result instanceof Promise ? result.then(ok, bad) : ok(result);
   } catch (e) {
     return bad(e);
