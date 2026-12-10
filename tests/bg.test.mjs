@@ -347,6 +347,23 @@ test('bg: başarılı çocuk JSON alanları, günlük ve özet üretir', (t) => 
   assert.equal(r.stdout.trim().split(/\r?\n/).length, 1);
 });
 
+test('bg: aynı açık --log iki kez kullanılınca ikinci çalıştırma günlüğü ezer', (t) => {
+  const dir = tempDir();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const first = write(dir, 'birinci.mjs', "console.log('BIRINCI');\n");
+  const second = write(dir, 'ikinci.mjs', "console.log('IKINCI');\n");
+  const log = path.join(dir, 'islem.log');
+  const r1 = cli(['--timeout', '5s', '--log', log, '--', process.execPath, first]);
+  assert.equal(r1.status, 0, r1.stderr);
+  assert.equal(parse(r1).ok, true);
+  const r2 = cli(['--timeout', '5s', '--log', log, '--', process.execPath, second]);
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.equal(parse(r2).ok, true);
+  const content = fs.readFileSync(log, 'utf8');
+  assert.match(content, /IKINCI/);
+  assert.doesNotMatch(content, /BIRINCI/);
+});
+
 test('bg: varsayılan günlük yolu ve son 20 satır', (t) => {
   const dir = tempDir();
   let log = null;

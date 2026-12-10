@@ -116,14 +116,16 @@ dille söyler, doğru skill'e geçer. `superpowers:brainstorming` yerine bu akı
 
 ## Arka plan işleri
 - Arka planda çalışan her iş (kodlama ajanı, test takımı, derleme; önizleme ve deploy hariç) yalnız şöyle başlatılır:
-  `node "<eklenti>/bin/sdlc.mjs" bg --timeout <süre> --input <mutlak dosya> -- <program> <argümanlar>`. `--timeout`
-  beklenen sürenin yaklaşık iki katıdır (kodlama görevi 30m, test takımı 10m); okunan her dosya `--input` ile mutlak
-  yolla verilir. Bir hook diğer çağrıları engeller.
-- Yazdığın betiklerde `set -euo pipefail` kullan, tüm yollar mutlak olsun, girdileri başta denetle
-  (`[ -s "$f" ] || { echo "Girdi yok: $f" >&2; exit 1; }`), dosya içeriğini argümana gömmeden önce bir değişkene oku
-  ve denetle, uzun komutları `< /dev/null` ile çalıştır.
-- Haber beklerken çıktıyı yoklama. Haber gelince JSON'daki `ok`, `timedOut` ve `failedOn` alanlarına bak; başarısızsa
-  `log` dosyasını oku, nedeni düzelt, yeniden başlat. Aynı iş iki kez üst üste süreyi aşarsa kullanıcıya söyle.
+  `node "<eklenti>/bin/sdlc.mjs" bg --timeout <süre> [--input <mutlak dosya>]... -- <program> <argümanlar>`. `--timeout`
+  beklenen sürenin yaklaşık iki katıdır (kodlama görevi 30m, test takımı 10m); okunan her dosya ayrı bir `--input` ile
+  mutlak yolla verilir, girdi dosyası olmayan işte (test, derleme) `--input` verilmez. Bir hook diğer çağrıları engeller.
+- Ne betik ne `sdlc bg` çağrısı çıktıyı dosyaya yönlendirir (`>`, `2>`, `&>`): `sdlc bg` günlüğü zaten tutar, yönlendirme
+  hata satırlarını ve sonucu gizler; hook böyle bir çağrıyı engeller. İş bitince `sdlc bg` işin süreç grubunda açık
+  bıraktığı her şeyi kapatır; açık kalması gereken sunucu başka işe bırakılmaz, `preview` ya da kendi uzun `--timeout`'lu bg işiyle başlatılır.
+- Betiklerde `set -euo pipefail` kullan, yollar mutlak olsun, uzun komutları `< /dev/null` ile çalıştır, girdileri başta
+  denetle (`[ -s "$f" ] || { echo "Girdi yok: $f" >&2; exit 1; }`), dosya içeriğini argümana gömmeden önce değişkene
+  okuyup denetle. Haber beklerken çıktıyı yoklama; gelince JSON'daki `ok`, `timedOut` ve `failedOn` alanlarına bak,
+  başarısızsa `log` dosyasını oku, nedeni düzelt, yeniden başlat; aynı iş iki kez üst üste süreyi aşarsa kullanıcıya sade dille söyle.
 
 ## Koruma kuralları (hook'lar)
 Eklentinin kuralları otomatik uygulanır; engellendiğinde nedeni kullanıcıya sade Türkçe anlat ve kuralı aşmaya
