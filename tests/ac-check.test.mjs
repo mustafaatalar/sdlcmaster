@@ -45,6 +45,23 @@ test('checkAcCoverage: AC olmayan dokümanda required boş', () => {
   assert.deepEqual(checkAcCoverage(root, 'cr.md', ['tests']), { required: [], missing: [] });
 });
 
+test('checkAcCoverage: kişi kodlu kriter yalnız aynı kimlikle karşılanır (AC-016 ≠ AC-016ma)', () => {
+  const root = tmp();
+  write(root, 'cr.md', 'AC-016ma-01 ilk\nAC-016ma-02 ikinci\n');
+  write(root, 'tests/a.test.js', '// AC-016ma-01\n// AC-016-02\n');
+  assert.deepEqual(checkAcCoverage(root, 'cr.md', ['tests']), {
+    required: ['AC-016ma-01', 'AC-016ma-02'],
+    missing: ['AC-016ma-02'],
+  });
+});
+
+test('checkAcCoverage: eski kimlik, kişi kodlu testle karşılanmaz', () => {
+  const root = tmp();
+  write(root, 'cr.md', 'AC-016-01\nAC-016-02\n');
+  write(root, 'tests/a.test.js', '// AC-016ma-01\n// AC-016ma-02\n');
+  assert.deepEqual(checkAcCoverage(root, 'cr.md', ['tests']).missing, ['AC-016-01', 'AC-016-02']);
+});
+
 test('checkAcCoverage: ikili dosya atlanır, dosya yolu doğrudan taranır, olmayan yol atlanır', () => {
   const root = tmp();
   write(root, 'cr.md', 'AC-014-01 AC-014-02\n');

@@ -77,6 +77,38 @@ test('crState: CR ve BRD\'de userApproval null', () => {
   assert.equal(crState(brdRoot).userApproval, null);
 });
 
+test('crState: kişi kodlu dal doğru dokümanı bulur (016 ≠ 016ma)', () => {
+  const root = makeTempRepo({ branch: 'cr/016ma-indirim' });
+  const dir = path.join(root, 'docs', 'analysis', 'cr');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'CR-016-a.md'), '# CR-016\n\nDurum: Onaylandı\n');
+  fs.writeFileSync(path.join(dir, 'CR-016ma-indirim.md'), '# CR-016ma\n\nDurum: Taslak\n');
+
+  const s = crState(root);
+  assert.equal(s.number, '016ma');
+  assert.equal(s.docPath, path.join(dir, 'CR-016ma-indirim.md'));
+  assert.equal(s.status, 'Taslak');
+
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', '016ma');
+  git(root, 'checkout', 'main');
+  const fromRef = crState(root, { branch: 'cr/016ma-indirim', ref: 'refs/heads/cr/016ma-indirim' });
+  assert.equal(fromRef.number, '016ma');
+  assert.equal(fromRef.docPath, path.join(dir, 'CR-016ma-indirim.md'));
+  assert.equal(fromRef.status, 'Taslak');
+});
+
+test('crState: eski kimlikli dal kişi kodlu dokümanı seçmez', () => {
+  const root = makeTempRepo({ branch: 'cr/016-indirim' });
+  const dir = path.join(root, 'docs', 'analysis', 'cr');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'CR-016ma-indirim.md'), '# CR-016ma\n\nDurum: Taslak\n');
+  const s = crState(root);
+  assert.equal(s.number, '016');
+  assert.equal(s.docPath, null);
+  assert.equal(s.status, null);
+});
+
 test('approvalError: BF Taslak, bekliyor ve gerekmedi', () => {
   const base = { kind: 'bf', prefix: 'BF', number: '012' };
   assert.equal(approvalError({ ...base, status: 'Taslak', userApproval: 'gerekmedi' }), bfNotStartedMsg('012'));
