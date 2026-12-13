@@ -428,7 +428,12 @@ function cmdRenumber({ opts }, cwd) {
     to = workIdInUse(root, cr.kind, candidate, branches) ? `${nextCrNumber(root, branches)}${code}` : candidate;
   }
   if (workIdInUse(root, cr.kind, to, branches)) fail(`${cr.prefix}-${to} zaten kullanılıyor.`);
-  if (isMergedIntoMain(root, cr.docPath)) fail(RENUMBER_MERGED_MSG);
+
+  const md = fs.readFileSync(cr.docPath, 'utf8');
+  const title = docTitle(md, null);
+  // Aynı dosya adı başka bir işe ait olabilir (iki bağlantısız CR-016-indirim.md); yalnız başlık da
+  // eşleşiyorsa iş ana sürüme birleşmiş sayılır.
+  if (isMergedIntoMain(root, cr.docPath, { prefix: cr.prefix, number: cr.number, title })) fail(RENUMBER_MERGED_MSG);
 
   const { kind, prefix, branch } = cr;
   const { branch: branchPrefix } = WORK_KINDS[kind];
@@ -436,9 +441,6 @@ function cmdRenumber({ opts }, cwd) {
   const newAbs = path.join(path.dirname(oldAbs), replaceDocName(path.basename(oldAbs), prefix, cr.number, to));
   const oldRel = rel(root, oldAbs);
   const newRel = rel(root, newAbs);
-
-  const md = fs.readFileSync(oldAbs, 'utf8');
-  const title = docTitle(md, null);
 
   // INDEX satırı önce hesaplanır: satır başlıkla belirlenemiyorsa hiçbir dosya değiştirilmeden durulur.
   const indexRel = 'docs/analysis/INDEX.md';
@@ -455,7 +457,7 @@ function cmdRenumber({ opts }, cwd) {
   }
 
   // Önce test dosyaları (doküman hariç), sonra doküman: doküman testPaths altındaysa çift işlenmez.
-  const changedFiles = replaceAcIdsInFiles(root, loadConfig(root).testPaths, cr.number, to, { exclude: [oldAbs] });
+  const { changed, skippedAcIds } = replaceAcIdsInFiles(root, loadConfig(root).testPaths, cr.number, to, { exclude: [oldAbs] });
   git(root, 'mv', oldRel, newRel);
   fs.writeFileSync(newAbs, replaceAcIds(replaceHeading(md, prefix, cr.number, to), cr.number, to));
   if (indexAfter !== null) fs.writeFileSync(indexPath, indexAfter);
@@ -468,13 +470,19 @@ function cmdRenumber({ opts }, cwd) {
   // Upstream eski dalı gösteriyor; hata (upstream yoksa) yok sayılır.
   gitRun(root, ['branch', '--unset-upstream']);
 
+  // Atlanan kimlikler sessiz kalmasın: ana sürümde de bulunan kimlikleri kullanıcı elle kontrol etsin.
+  for (const { file, ids } of skippedAcIds) {
+    process.stderr.write(`Uyarı: şu dosyalarda ana sürümde de bulunan kimlikler değiştirilmedi; elle kontrol edin: ${file} (${ids.join(', ')})\n`);
+  }
+
   return {
     from: cr.number,
     to,
     branch: newBranch,
     oldBranch: branch,
     docPath: newRel,
-    changedFiles: [...new Set([newRel, ...changedFiles, ...(indexAfter !== null ? [indexRel] : [])])].sort(),
+    changedFiles: [...new Set([newRel, ...changed, ...(indexAfter !== null ? [indexRel] : [])])].sort(),
+    skippedAcIds,
     pushed: false,
   };
 }

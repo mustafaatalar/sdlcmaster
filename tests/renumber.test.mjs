@@ -92,6 +92,7 @@ test('renumber: doküman, başlık, AC kimlikleri, INDEX ve dal adı tek commit 
     oldBranch: 'cr/016-indirim',
     docPath: NEW_DOC,
     changedFiles: ['docs/analysis/INDEX.md', NEW_DOC, 'tests/a.test.js'],
+    skippedAcIds: [],
     pushed: false,
   });
   assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016ma-indirim');
@@ -148,6 +149,7 @@ test('renumber: main birleştirilmiş dalda kendi dokümanını ve testlerini ye
     oldBranch: 'cr/016-b',
     docPath: 'docs/analysis/cr/CR-016ma-b.md',
     changedFiles: ['docs/analysis/INDEX.md', 'docs/analysis/cr/CR-016ma-b.md', 'tests/b.test.js'],
+    skippedAcIds: [],
     pushed: false,
   });
   assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016ma-b');
@@ -324,6 +326,50 @@ test('renumber: dal yeniden adlandırılır ve upstream bağı kaldırılır', (
   assert.notEqual(upstream.status, 0, 'upstream bağı kaldırılmalı');
   // Eski uzak dal silinmez (silme kararı kullanıcıya sorulur).
   assert.match(git(bare, 'branch').trim(), /cr\/016-indirim/);
+});
+
+test('renumber: ana sürümde de bulunan AC kimlikleri atlanır ve uyarı verilir', () => {
+  const dir = project();
+  // Taban test dosyası; main A satırını, iş dalı B satırını ekler. Aynı AC kimliği iki tarafta da var.
+  write(dir, 'tests/a.test.js', '// base\n');
+  commitAll(dir, 'taban test');
+  git(dir, 'checkout', '-q', '-b', 'cr/016-indirim');
+  write(dir, OLD_DOC, [
+    '# CR-016 — Sipariş İndirimi',
+    '',
+    'Durum: Onaylandı',
+    '',
+    '## 8. Kabul kriterleri',
+    '',
+    '- AC-016-01: Given bir, When iki, Then üç.',
+    '- AC-016-02: Given iki, When üç, Then dört.',
+    '',
+  ].join('\n'));
+  write(dir, 'docs/analysis/INDEX.md', upsertIndexRow(read(dir, 'docs/analysis/INDEX.md'), {
+    nnn: '016', title: 'Sipariş İndirimi', status: 'Onaylandı', date: '2026-12-13',
+  }));
+  write(dir, 'tests/a.test.js', '// base\n// AC-016-01 B\n');
+  commitAll(dir, 'iş dalı');
+  git(dir, 'checkout', '-q', 'main');
+  write(dir, 'tests/a.test.js', '// base\n// AC-016-01 A\n');
+  commitAll(dir, 'ana sürüm testi');
+  git(dir, 'checkout', '-q', 'cr/016-indirim');
+
+  const r = sdlc(dir, 'renumber');
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(out.skippedAcIds, [{ file: 'tests/a.test.js', ids: ['AC-016-01'] }]);
+  assert.deepEqual(out.changedFiles, ['docs/analysis/INDEX.md', NEW_DOC]);
+  assert.equal(
+    r.stderr.trim(),
+    'Uyarı: şu dosyalarda ana sürümde de bulunan kimlikler değiştirilmedi; elle kontrol edin: tests/a.test.js (AC-016-01)',
+  );
+  // Atlanan kimlik dosyada korunur; dosya değişmediği için commit'e girmez.
+  assert.equal(read(dir, 'tests/a.test.js'), '// base\n// AC-016-01 B\n');
+  assert.match(read(dir, NEW_DOC), /^# CR-016ma — Sipariş İndirimi$/m);
+  assert.match(read(dir, NEW_DOC), /AC-016ma-01/);
+  assert.match(read(dir, NEW_DOC), /AC-016ma-02/);
+  assert.equal(git(dir, 'status', '--porcelain').trim(), '');
 });
 
 test('replaceIndexRow: birden çok satır ve eşleşen başlık yoksa hata verir', () => {

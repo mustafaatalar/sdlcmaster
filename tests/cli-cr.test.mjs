@@ -465,6 +465,59 @@ test('merge: aynı dosya adlı işte INDEX başlığı farklıysa çakışmayı 
   assert.equal(git(dir, 'rev-parse', 'main').trim(), mainBefore);
 });
 
+test('renumber: aynı dosya adlı bağlantısız iş birleşmiş sayılmaz, renumber sonrası birleşir', () => {
+  const dir = project();
+  const docRel = 'docs/analysis/cr/CR-016-indirim.md';
+  const docFile = path.join(dir, ...docRel.split('/'));
+  // B eski main'den ayrılır (main'i hiç birleştirmez): kendi CR-016-indirim.md dosyası, başlığı B İşi.
+  git(dir, 'checkout', '-q', '-b', 'cr/016-indirim');
+  fs.writeFileSync(docFile, crDocText('CR-016', 'B İşi', 'Onaylandı', ['AC-016-01']));
+  addIndexRow(dir, '016', 'B İşi', 'Onaylandı');
+  commitAll(dir, 'b işi');
+  const bRow = read(dir, 'docs/analysis/INDEX.md').split('\n').find((l) => l.startsWith('| CR-016 |'));
+  // Ana sürümde aynı dosya adıyla A'nın işi.
+  git(dir, 'checkout', '-q', 'main');
+  fs.writeFileSync(docFile, crDocText('CR-016', 'A İşi', 'Canlıda (dev)', ['AC-016-01']));
+  addIndexRow(dir, '016', 'A İşi', 'Canlıda (dev)');
+  commitAll(dir, 'a işi');
+  const aDoc = git(dir, 'show', `main:${docRel}`);
+  const aRow = git(dir, 'show', 'main:docs/analysis/INDEX.md').split('\n').find((l) => l.startsWith('| CR-016 |'));
+  const mainBefore = git(dir, 'rev-parse', 'main').trim();
+  git(dir, 'checkout', '-q', 'cr/016-indirim');
+
+  const refused = sdlc(dir, 'merge');
+  assert.equal(refused.status, 1);
+  assert.equal(refused.stderr.trim(), 'Ana sürümde aynı numaralı başka bir iş var (CR-016: A İşi). Önce bu işin numarasını değiştirin: sdlc renumber');
+  assert.equal(git(dir, 'rev-parse', 'main').trim(), mainBefore);
+
+  // Aynı dosya adı "birleşmiş" sayılmaz: başlık farklı olduğundan renumber çalışır.
+  const r = json(sdlc(dir, 'renumber'));
+  assert.deepEqual(r, {
+    from: '016',
+    to: '016ma',
+    branch: 'cr/016ma-indirim',
+    oldBranch: 'cr/016-indirim',
+    docPath: 'docs/analysis/cr/CR-016ma-indirim.md',
+    changedFiles: ['docs/analysis/INDEX.md', 'docs/analysis/cr/CR-016ma-indirim.md'],
+    skippedAcIds: [],
+    pushed: false,
+  });
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016ma-indirim');
+  assert.match(read(dir, 'docs/analysis/cr/CR-016ma-indirim.md'), /^# CR-016ma — B İşi$/m);
+  const afterIndex = read(dir, 'docs/analysis/INDEX.md').split('\n');
+  assert.ok(afterIndex.includes(bRow.replace('| CR-016 |', '| CR-016ma |')), 'B satırı yeni kimliğe geçmeli');
+
+  const merged = json(sdlc(dir, 'merge'));
+  assert.equal(merged.merged, true);
+  assert.equal(merged.number, '016ma');
+  // A'nın ana sürümdeki dokümanı ve INDEX satırı değişmez; B yanına eklenir.
+  assert.equal(git(dir, 'show', `main:${docRel}`), aDoc);
+  const mainIndex = git(dir, 'show', 'main:docs/analysis/INDEX.md').split('\n');
+  assert.ok(mainIndex.includes(aRow), "A'nın INDEX satırı değişmemeli");
+  assert.ok(mainIndex.some((l) => l.startsWith('| CR-016ma |') && l.includes('B İşi')), 'B satırı ana sürüme eklenmeli');
+  assert.equal(git(dir, 'status', '--porcelain').trim(), '');
+});
+
 test('CLI kökü: SDLC projesi içindeki ayrı git deposunda SDLC hazır değil', () => {
   const dir = project();
   const nested = path.join(dir, 'vendor', 'lib');
