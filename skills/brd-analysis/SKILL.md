@@ -27,8 +27,9 @@ CR olur (`cr-analysis`). Projede zaten bir BRD veya CR varsa bu skill kullanılm
    adım); işin başarılı sayılması için ne görülmeli; neler bu ilk sürümün kapsamı dışında; tutulacak bilgiler
    ve bağlanılacak dış sistemler (ödeme, e-posta vb.). Kullanıcı bilmiyorsa tahmin etme, açık soru olarak not
    al. Yeterince bilgi toplayınca anladığını birkaç cümleyle özetle ve kısa bir başlık belirle.
-2. `node "<eklenti>/bin/sdlc.mjs" new-brd --title "<başlık>"` çalıştır. Çıktıda `number` (NNN), `branch` ve
-   `docPath` gelir. Kaydedilmemiş değişiklik hatası gelirse kullanıcıya sor; onun onayıyla bunları
+2. `node "<eklenti>/bin/sdlc.mjs" new-brd --title "<başlık>"` çalıştır. Çıktıda `number` (NNN, işin kimliği; ör.
+   `001ma`), `branch` ve `docPath` gelir. "Kişi kodunuz ayarlı değil" hatasında önerilen kodu kullanıcıya onaylat,
+   `node "<eklenti>/bin/sdlc.mjs" kod --set <kod>` çalıştır ve tekrar dene. Kaydedilmemiş değişiklik hatası gelirse kullanıcıya sor; onun onayıyla bunları
    `git stash` ile kenara koy. main üzerinde asla commit etme. "Bu projede zaten bir BRD veya CR var" hatası
    gelirse bu yeni ürün değildir: `cr-analysis` ile devam et.
 3. Yazmaya başlamadan ÖNCE oku: `docs/analysis/INDEX.md`, `docs/sdlc/lessons.md` (projeye özel dersler;
@@ -39,7 +40,7 @@ CR olur (`cr-analysis`). Projede zaten bir BRD veya CR varsa bu skill kullanılm
    8. Kabul kriterleri, 9. Kısıtlar ve varsayımlar, 10. Riskler, 11. Açık sorular,
    12. Durum bloğu (şablondaki haliyle bırak).
    - `Durum: Taslak` satırına elle dokunma; durumu yalnızca SDLC aracı değiştirir.
-   - Kabul kriterleri (8): her biri `AC-<NNN>-<NN>` kimlikli (NNN bu BRD'nin numarası, NN 01'den artan),
+   - Kabul kriterleri (8): her biri `AC-<NNN>-<NN>` kimlikli (NNN bu BRD'nin kimliği, ör. `001ma`; NN 01'den artan),
      Given / When / Then biçiminde ve otomatik testle doğrulanabilir olmalı. Her ana iş süreci en az bir
      kriterle karşılanmalı. "Hızlı", "kullanıcı dostu" gibi ölçülemeyen ifadeler yerine gözlenebilir sonuç
      yaz (ör. "Then öğrenci kayıt onayı e-postası alır").

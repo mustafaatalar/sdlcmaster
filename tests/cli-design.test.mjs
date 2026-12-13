@@ -40,6 +40,7 @@ const commitAll = (dir, message) => {
 function project() {
   const dir = makeTempRepo();
   initProject(dir, { name: 'deneme', testCommand: 'node -e ""' });
+  git(dir, 'config', 'sdlc.kod', 'ma');
   // Mevcut sistem: baseline doldurulmuş, new-cr/new-brd açılabilir.
   write(dir, 'docs/analysis/baseline/00-sistem-ozeti.md', '# Sistem Özeti\n\nMevcut sistem.\n');
   commitAll(dir, 'şablonlar');
@@ -51,6 +52,7 @@ const DESIGN_DRAFT = '# Tasarım\n\nKaynak: Yeni tasarım\nDurum: Taslak\n';
 // docs/design/ içermeyen, new-cr açılabilen proje (baseline doldurulmuş).
 function projectWithoutDesign() {
   const dir = makeTempRepo();
+  git(dir, 'config', 'sdlc.kod', 'ma');
   write(dir, 'docs/analysis/baseline/00-sistem-ozeti.md', '# Sistem Özeti\n\nMevcut sistem.\n');
   commitAll(dir, 'mevcut sistem');
   json(sdlc(dir, 'new-cr', '--title', 'Tasarım Kurulumu'));
@@ -71,7 +73,7 @@ test('design-status: CR onay satırı ve ön yüz kodu; BRD satırı null', () =
   const dir = project();
   const cr = json(sdlc(dir, 'new-cr', '--title', 'Tasarım Durumu'));
   let s = json(sdlc(dir, 'design-status'));
-  assert.deepEqual(s.cr, { kind: 'cr', number: '001', designApproval: 'Gerekmiyor' });
+  assert.deepEqual(s.cr, { kind: 'cr', number: '001ma', designApproval: 'Gerekmiyor' });
 
   json(sdlc(dir, 'design-paths', '--set', 'web/'));
   write(dir, 'web/index.html', '<h1>deneme</h1>\n');
@@ -82,7 +84,7 @@ test('design-status: CR onay satırı ve ön yüz kodu; BRD satırı null', () =
 
   json(sdlc(dir, 'design-required'));
   assert.equal(json(sdlc(dir, 'design-status')).cr.designApproval, 'Bekliyor');
-  assert.equal(cr.number, '001');
+  assert.equal(cr.number, '001ma');
 
   git(dir, 'checkout', '-b', 'brd/002-yeni-urun');
   const brdDoc = 'docs/analysis/brd/BRD-002-yeni-urun.md';
@@ -129,10 +131,10 @@ test('design-paths: boş liste, geçersiz yol ve main branch hataları', () => {
 test('design-required: CR satırını Bekliyor yapar; tekrarı kabul eder; onaylıya hata', () => {
   const dir = project();
   const cr = json(sdlc(dir, 'new-cr', '--title', 'Ekran'));
-  assert.deepEqual(json(sdlc(dir, 'design-required')), { number: '001', designApproval: 'Bekliyor' });
+  assert.deepEqual(json(sdlc(dir, 'design-required')), { number: '001ma', designApproval: 'Bekliyor' });
   assert.match(read(dir, cr.docPath), /^Tasarım onayı: Bekliyor$/m);
 
-  assert.deepEqual(json(sdlc(dir, 'design-required')), { number: '001', designApproval: 'Bekliyor' });
+  assert.deepEqual(json(sdlc(dir, 'design-required')), { number: '001ma', designApproval: 'Bekliyor' });
   assert.deepEqual(json(sdlc(dir, 'design-approve')).approved, ['cr']);
 
   const r = sdlc(dir, 'design-required');

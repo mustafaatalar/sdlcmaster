@@ -90,7 +90,8 @@ Tasarım yok ve henüz ön yüz kodu yok (tipik olarak BRD onaylanıp geliştirm
 Ön yüz kodu var ama tasarım yok. Ayrı, yalnız doküman içeren bir CR'da yapılır ve hemen ana sürüme alınır.
 
 1. `node "<eklenti>/bin/sdlc.mjs" status` ile şu an bir CR veya BRD'de olup olmadığını ve branch adını not et
-   (yarım işi önce commit et). Sonra `node "<eklenti>/bin/sdlc.mjs" new-cr --title "Tasarım: mevcut ön yüz"`.
+   (yarım işi önce commit et). Sonra `node "<eklenti>/bin/sdlc.mjs" new-cr --title "Tasarım: mevcut ön yüz"`
+   ("kişi kodunuz ayarlı değil" hatasında `sdlc` skill'indeki kişi kodu adımını uygula).
 2. Ön yüz kodunu yalnız okuyarak incele: renk ve yazı değerleri (stil ve tema dosyaları, Tailwind ayarı vb.),
    bileşenler, sayfa iskeleti, tekrar eden davranışlar (onay pencereleri, mesajlar, tarih biçimi).
 3. Önce `node "<eklenti>/bin/sdlc.mjs" design-init` çalıştır (eski projede tasarım şablonları yoksa ekler;
@@ -130,7 +131,7 @@ için `design-required` ile işaretlemiştir. Analiz onaylandıktan sonra, plan 
 2. `design-status` çıktısında `design.from` `main` ise (tasarım ana sürümde onaylı, bu branch'teki `tasarim.md`
    hâlâ şablon ya da eski) önce `git merge main` ile güncel tasarım dosyalarını al; şablonu elle doldurma.
    `docs/design/` dosyaları hiç yoksa `node "<eklenti>/bin/sdlc.mjs" design-init` çalıştır.
-   `tasarim.md` ve `kurallar.md`'ye uyan `docs/design/ornekler/<NNN>-<ad>.html` örneğini yaz (NNN CR numarası)
+   `tasarim.md` ve `kurallar.md`'ye uyan `docs/design/ornekler/<NNN>-<ad>.html` örneğini yaz (NNN CR'ın kimliği, ör. `016ma`)
    ve `tasarim.md`'nin örnek sayfalar listesine ekle.
 3. Aç, düzeltme döngüsü ve onay (3–5. adım). Sonra `sdlc` skill'indeki plan adımına dön.
 

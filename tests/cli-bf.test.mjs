@@ -33,6 +33,7 @@ const commitAll = (dir, message = 'değişiklik') => {
 function project() {
   const dir = makeTempRepo();
   initProject(dir, { name: 'deneme', testCommand: 'node -e ""' });
+  git(dir, 'config', 'sdlc.kod', 'ma');
   commitAll(dir, 'şablonlar');
   return dir;
 }
@@ -41,6 +42,7 @@ function project() {
 function analyzedProject() {
   const dir = makeTempRepo();
   initProject(dir, { name: 'deneme', testCommand: 'node -e ""' });
+  git(dir, 'config', 'sdlc.kod', 'ma');
   write(dir, 'docs/analysis/baseline/00-sistem-ozeti.md', '# Sistem Özeti\n\nMevcut sistem.\n');
   commitAll(dir, 'şablonlar');
   return dir;
@@ -72,29 +74,29 @@ test('new-bf: analizi olmayan projede açılır; doküman ve INDEX satırı Tasl
   const r = json(sdlc(dir, 'new-bf', '--title', 'Sipariş Toplamı'));
   assert.deepEqual(r, {
     kind: 'bf',
-    number: '001',
-    branch: 'bf/001-siparis-toplami',
-    docPath: 'docs/analysis/bf/BF-001-siparis-toplami.md',
+    number: '001ma',
+    branch: 'bf/001ma-siparis-toplami',
+    docPath: 'docs/analysis/bf/BF-001ma-siparis-toplami.md',
   });
   assert.equal(git(dir, 'branch', '--show-current').trim(), r.branch);
   const doc = read(dir, r.docPath);
-  assert.match(doc, /^# BF-001 — Sipariş Toplamı$/m);
+  assert.match(doc, /^# BF-001ma — Sipariş Toplamı$/m);
   assert.match(doc, /^Durum: Taslak$/m);
   assert.match(doc, /^Kullanıcı onayı: Gerekmiyor$/m);
-  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BF-001 \| Sipariş Toplamı \| Taslak \| \d{4}-\d{2}-\d{2} \|/);
+  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BF-001ma \| Sipariş Toplamı \| Taslak \| \d{4}-\d{2}-\d{2} \|/);
 });
 
-test('new-bf: CR-001 varken 002 numarasını ve BF-002 INDEX satırını alır', () => {
+test('new-bf: CR-001ma varken 002ma numarasını ve BF-002ma INDEX satırını alır', () => {
   const dir = analyzedProject();
   json(sdlc(dir, 'new-cr', '--title', 'İlk İş'));
   commitAll(dir, 'cr 1');
   git(dir, 'checkout', 'main');
 
   const r = json(sdlc(dir, 'new-bf', '--title', 'İkinci Hata'));
-  assert.equal(r.number, '002');
-  assert.equal(r.branch, 'bf/002-ikinci-hata');
-  assert.equal(r.docPath, 'docs/analysis/bf/BF-002-ikinci-hata.md');
-  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BF-002 \| İkinci Hata \| Taslak \|/);
+  assert.equal(r.number, '002ma');
+  assert.equal(r.branch, 'bf/002ma-ikinci-hata');
+  assert.equal(r.docPath, 'docs/analysis/bf/BF-002ma-ikinci-hata.md');
+  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BF-002ma \| İkinci Hata \| Taslak \|/);
 });
 
 test('new-bf: projede BF şablonu yoksa eklentinin şablonunu kullanır', () => {
@@ -138,7 +140,7 @@ test('bf-start: Kullanıcı onayı satırı eksikse bfInvalidApprovalLineMsg', (
 
   const r = sdlc(dir, 'bf-start');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr.trim(), bfInvalidApprovalLineMsg('001'));
+  assert.equal(r.stderr.trim(), bfInvalidApprovalLineMsg('001ma'));
 });
 
 test('bf-start: ek açıklamalı onay değeri geçersiz sayılır', () => {
@@ -150,7 +152,7 @@ test('bf-start: ek açıklamalı onay değeri geçersiz sayılır', () => {
 
   const r = sdlc(dir, 'bf-start');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr.trim(), bfInvalidApprovalLineMsg('001'));
+  assert.equal(r.stderr.trim(), bfInvalidApprovalLineMsg('001ma'));
 });
 
 test('bf-start: kalın yazılmış **Kullanıcı onayı:** satırı geçersiz sayılır', () => {
@@ -162,7 +164,7 @@ test('bf-start: kalın yazılmış **Kullanıcı onayı:** satırı geçersiz sa
 
   const r = sdlc(dir, 'bf-start');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr.trim(), bfInvalidApprovalLineMsg('001'));
+  assert.equal(r.stderr.trim(), bfInvalidApprovalLineMsg('001ma'));
 });
 
 test('bf-start: şablon halindeki dokümanda bfUnfilledMsg; doküman değişmez', () => {
@@ -172,7 +174,7 @@ test('bf-start: şablon halindeki dokümanda bfUnfilledMsg; doküman değişmez'
 
   const r = sdlc(dir, 'bf-start');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr.trim(), bfUnfilledMsg('001'));
+  assert.equal(r.stderr.trim(), bfUnfilledMsg('001ma'));
   assert.equal(read(dir, bf.docPath), before);
 });
 
@@ -184,7 +186,7 @@ test("bf-start: 4 ve 5 dolu, 6'da yönlendirme cümlesi kalmışsa bfUnfilledMsg
 
   const r = sdlc(dir, 'bf-start');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr.trim(), bfUnfilledMsg('001'));
+  assert.equal(r.stderr.trim(), bfUnfilledMsg('001ma'));
 });
 
 test('bf-start: Kullanıcı onayı Gerekiyor ise bfNeedsApprovalMsg', () => {
@@ -194,7 +196,7 @@ test('bf-start: Kullanıcı onayı Gerekiyor ise bfNeedsApprovalMsg', () => {
 
   const r = sdlc(dir, 'bf-start');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr.trim(), bfNeedsApprovalMsg('001'));
+  assert.equal(r.stderr.trim(), bfNeedsApprovalMsg('001ma'));
 });
 
 test('bf-start: dolu ve Gerekmiyor dokümanı başlatır; ikinci çalıştırma bfAlreadyStartedMsg', () => {
@@ -204,7 +206,7 @@ test('bf-start: dolu ve Gerekmiyor dokümanı başlatır; ikinci çalıştırma 
 
   const r = json(sdlc(dir, 'bf-start'));
   assert.equal(r.kind, 'bf');
-  assert.equal(r.number, '001');
+  assert.equal(r.number, '001ma');
   assert.equal(r.status, 'Geliştirmede');
   assert.equal(r.startedBy, 'Test Kullanici');
   assert.match(r.date, /^\d{4}-\d{2}-\d{2}$/);
@@ -214,11 +216,11 @@ test('bf-start: dolu ve Gerekmiyor dokümanı başlatır; ikinci çalıştırma 
   assert.match(doc, /^Başlatan: Test Kullanici$/m);
   assert.match(doc, /^Tarih: \d{4}-\d{2}-\d{2}$/m);
   assert.doesNotMatch(doc, /^Onaylayan:/m);
-  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BF-001 \| Başlat \| Geliştirmede \|/);
+  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BF-001ma \| Başlat \| Geliştirmede \|/);
 
   const again = sdlc(dir, 'bf-start');
   assert.equal(again.status, 1);
-  assert.equal(again.stderr.trim(), bfAlreadyStartedMsg('001', 'Geliştirmede'));
+  assert.equal(again.stderr.trim(), bfAlreadyStartedMsg('001ma', 'Geliştirmede'));
 });
 
 test('bf-start: git user.name yoksa approve mesajıyla hata, doküman değişmez', () => {
@@ -256,7 +258,7 @@ test('bf-start: Gerekiyor commit edilip Gerekmiyor yapılsa da bfNeedsApprovalMs
 
   const r = sdlc(dir, 'bf-start');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr.trim(), bfNeedsApprovalMsg('001'));
+  assert.equal(r.stderr.trim(), bfNeedsApprovalMsg('001ma'));
 });
 
 test('bf-start: geçmişte ek açıklamalı Gerekiyor yazdıysa kilit açılır', () => {
@@ -269,7 +271,7 @@ test('bf-start: geçmişte ek açıklamalı Gerekiyor yazdıysa kilit açılır'
 
   const r = sdlc(dir, 'bf-start');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr.trim(), bfNeedsApprovalMsg('001'));
+  assert.equal(r.stderr.trim(), bfNeedsApprovalMsg('001ma'));
 });
 
 test('merge: bf-start sonrası Gerekiyor yapılıp Gerekmiyor\'a çevrilse de bfMergeNeedsApprovalMsg; dal değişmez', () => {
@@ -285,7 +287,7 @@ test('merge: bf-start sonrası Gerekiyor yapılıp Gerekmiyor\'a çevrilse de bf
 
   const r = sdlc(dir, 'merge');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr.trim(), bfMergeNeedsApprovalMsg('001'));
+  assert.equal(r.stderr.trim(), bfMergeNeedsApprovalMsg('001ma'));
   assert.equal(git(dir, 'branch', '--show-current').trim(), bf.branch);
 });
 
@@ -296,17 +298,17 @@ test('approve: Taslak Gerekiyor BF Onaylandı olur; set-status Geliştirmede ça
 
   const r = json(sdlc(dir, 'approve'));
   assert.equal(r.kind, 'bf');
-  assert.equal(r.number, '001');
+  assert.equal(r.number, '001ma');
   assert.equal(r.status, 'Onaylandı');
   assert.equal(r.approver, 'Test Kullanici');
   assert.match(r.date, /^\d{4}-\d{2}-\d{2}$/);
   const doc = read(dir, bf.docPath);
   assert.match(doc, /^Durum: Onaylandı$/m);
   assert.match(doc, /^Onaylayan: Test Kullanici$/m);
-  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BF-001 \| Onay \| Onaylandı \|/);
+  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BF-001ma \| Onay \| Onaylandı \|/);
 
-  assert.deepEqual(json(sdlc(dir, 'set-status', '--status', 'Geliştirmede')), { kind: 'bf', number: '001', status: 'Geliştirmede' });
-  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BF-001 \| Onay \| Geliştirmede \|/);
+  assert.deepEqual(json(sdlc(dir, 'set-status', '--status', 'Geliştirmede')), { kind: 'bf', number: '001ma', status: 'Geliştirmede' });
+  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BF-001ma \| Onay \| Geliştirmede \|/);
 });
 
 test('approve: Taslak Gerekmiyor BF reddedilir, Onaylayan yazılmaz', () => {
@@ -317,7 +319,7 @@ test('approve: Taslak Gerekmiyor BF reddedilir, Onaylayan yazılmaz', () => {
 
   const r = sdlc(dir, 'approve');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr.trim(), bfNoApprovalNeededMsg('001'));
+  assert.equal(r.stderr.trim(), bfNoApprovalNeededMsg('001ma'));
   assert.equal(read(dir, bf.docPath), before);
 });
 
@@ -331,7 +333,7 @@ test('approve: bf-start sonrası Gerekiyor olan BF durumu değişmez, Onaylayan 
 
   const r = json(sdlc(dir, 'approve'));
   assert.equal(r.kind, 'bf');
-  assert.equal(r.number, '001');
+  assert.equal(r.number, '001ma');
   assert.equal(r.status, 'Geliştirmede');
   assert.equal(r.approver, 'Test Kullanici');
   const doc = read(dir, bf.docPath);
@@ -369,7 +371,7 @@ test('merge: kullanıcı onayı bekleyen Gerekiyor BF reddedilir', () => {
 
   const r = sdlc(dir, 'merge');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr.trim(), bfMergeNeedsApprovalMsg('001'));
+  assert.equal(r.stderr.trim(), bfMergeNeedsApprovalMsg('001ma'));
   assert.equal(git(dir, 'branch', '--show-current').trim(), bf.branch);
 });
 
@@ -383,7 +385,7 @@ test('merge: tanınmayan onay değeri (ek açıklamalı) birleştirmeyi engeller
 
   const r = sdlc(dir, 'merge');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr.trim(), bfMergeNeedsApprovalMsg('001'));
+  assert.equal(r.stderr.trim(), bfMergeNeedsApprovalMsg('001ma'));
   assert.equal(git(dir, 'branch', '--show-current').trim(), bf.branch);
 });
 
@@ -394,7 +396,7 @@ test('merge: Taslak BF henüz başlatılmadı mesajıyla reddedilir', () => {
 
   const r = sdlc(dir, 'merge');
   assert.equal(r.status, 1);
-  assert.equal(r.stderr.trim(), bfMergeNotStartedMsg('001'));
+  assert.equal(r.stderr.trim(), bfMergeNotStartedMsg('001ma'));
   assert.equal(git(dir, 'branch', '--show-current').trim(), bf.branch);
 });
 
@@ -419,7 +421,7 @@ test('status: BF userApproval gerekmedi, bekliyor ve onaylandı', () => {
   json(sdlc(dir, 'new-bf', '--title', 'Durum'));
   assert.equal(json(sdlc(dir, 'status')).cr.userApproval, 'gerekmedi');
 
-  setApproval(dir, 'docs/analysis/bf/BF-001-durum.md', 'Gerekiyor');
+  setApproval(dir, 'docs/analysis/bf/BF-001ma-durum.md', 'Gerekiyor');
   assert.equal(json(sdlc(dir, 'status')).cr.userApproval, 'bekliyor');
 
   json(sdlc(dir, 'approve'));
@@ -440,16 +442,16 @@ test('status: Gerekiyor commit edilip Gerekmiyor yapılsa da bekliyor (tek yönl
 test('ac-check: BF dalında çalışır ve kind bf döner', () => {
   const dir = project();
   const bf = json(sdlc(dir, 'new-bf', '--title', 'Kabul'));
-  write(dir, bf.docPath, `${read(dir, bf.docPath)}\n- AC-001-01: Hata artık oluşmuyor.\n`);
-  write(dir, 'tests/kabul.test.mjs', "import { test } from 'node:test';\ntest('AC-001-01', () => {});\n");
+  write(dir, bf.docPath, `${read(dir, bf.docPath)}\n- AC-001ma-01: Hata artık oluşmuyor.\n`);
+  write(dir, 'tests/kabul.test.mjs', "import { test } from 'node:test';\ntest('AC-001ma-01', () => {});\n");
 
   const r = json(sdlc(dir, 'ac-check'));
-  assert.deepEqual(r, { kind: 'bf', required: ['AC-001-01'], missing: [] });
+  assert.deepEqual(r, { kind: 'bf', required: ['AC-001ma-01'], missing: [] });
 });
 
 test('mesajlar: requireCr eki ve komut ipuçları BF\'i anar', () => {
   const dir = analyzedProject();
-  const suffix = /Bir CR, BRD veya BF branch'ine \(cr\/NNN-ad, brd\/NNN-ad ya da bf\/NNN-ad\) geçin\./;
+  const suffix = /Bir CR, BRD veya BF branch'ine \(cr\/NNN-ad, brd\/NNN-ad ya da bf\/NNN-ad; kişi kodlu: cr\/016ma-ad\) geçin\./;
 
   for (const [args, hint] of [
     [['approve'], /Onay yalnızca bir CR, BRD veya BF branch'inde verilebilir\./],
@@ -469,7 +471,7 @@ test('upgrade: bf/ dalında çalışır; main\'de yeni dal kuralıyla reddedilir
   json(sdlc(dir, 'new-bf', '--title', 'Yükseltme'));
   const r = json(sdlc(dir, 'init', '--upgrade'));
   assert.ok(Array.isArray(r.updated));
-  assert.equal(git(dir, 'branch', '--show-current').trim(), 'bf/001-yukseltme');
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'bf/001ma-yukseltme');
 
   git(dir, 'checkout', 'main');
   const main = sdlc(dir, 'init', '--upgrade');

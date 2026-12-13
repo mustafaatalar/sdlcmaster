@@ -128,13 +128,23 @@ test('.sdlc/config.json frontendPaths alanını acceptanceCommand sonrası taş�
   assert.equal(keys[keys.indexOf('acceptanceCommand') + 1], 'frontendPaths');
 });
 
-test('CR şablonu: Tasarım onayı Durum satırının hemen altında, Gerekmiyor', () => {
+test('CR şablonu: Açan ve Tasarım onayı Durum satırının altında sırayla, Gerekmiyor', () => {
   const md = read('docs/analysis/cr/_SABLON.md');
   const lines = md.split('\n');
   const i = lines.findIndex((l) => l.startsWith('Durum:'));
   assert.ok(i >= 0, 'Durum satırı yok');
-  assert.equal(lines[i + 1], 'Tasarım onayı: Gerekmiyor');
+  assert.equal(lines[i + 1], 'Açan: {{ACAN}}');
+  assert.equal(lines[i + 2], 'Tasarım onayı: Gerekmiyor');
   assert.equal(readDesignApproval(md), 'Gerekmiyor');
+});
+
+test('CR, BRD ve BF şablonlarında Açan: {{ACAN}} Durum satırının hemen altında', () => {
+  for (const rel of ['docs/analysis/cr/_SABLON.md', 'docs/analysis/brd/_SABLON.md', 'docs/analysis/bf/_SABLON.md']) {
+    const lines = read(rel).split('\n');
+    const i = lines.findIndex((l) => l.startsWith('Durum:'));
+    assert.ok(i >= 0, `${rel}: Durum satırı yok`);
+    assert.equal(lines[i + 1], 'Açan: {{ACAN}}', `${rel}: Açan satırı Durum'un hemen altında olmalı`);
+  }
 });
 
 test('BRD şablonunda Tasarım onayı satırı yok', () => {

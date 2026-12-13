@@ -44,7 +44,8 @@ kullanıcının onayı beklenmez. Ana sürüme birleştirme için kullanıcıya 
    varsa BRD, `docs/analysis/baseline/` ve ilgili CR'ları oku. Bu adımda dosya değiştirme.
 3. **Sınıflandır** (yukarıdaki bölüm). Değişiklikse kullanıcıya söyle ve `cr-analysis`'e geç.
 4. **Aç:** `node "<eklenti>/bin/sdlc.mjs" new-bf --title "<kısa başlık>"` (çıktıda `number`, `branch`,
-   `docPath`). BF açmak için baseline gerekmez. Dokümanın 1–8. bölümlerini doldur: belirti, nasıl
+   `docPath`; `number` işin kimliğidir, ör. `017ma`). "Kişi kodunuz ayarlı değil" hatasında önerilen kodu kullanıcıya
+   onaylat, `node "<eklenti>/bin/sdlc.mjs" kod --set <kod>` çalıştır ve tekrar dene. BF açmak için baseline gerekmez. Dokümanın 1–8. bölümlerini doldur: belirti, nasıl
    tekrarlanır, beklenen davranış ve kaynağı, kök neden, çözüm, ekrana ve kullanım sürecine etkisi, etki
    analizi, kabul kriterleri (`AC-<NNN>-<NN>`; en az biri "hatanın tekrarlanma adımları artık beklenen sonucu
    veriyor"). 9. bölüm durum bloğudur, doldurulmaz; ama tüm şablon yönlendirme cümlelerini (9. bölümdekiler

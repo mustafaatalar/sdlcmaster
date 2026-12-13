@@ -5,14 +5,18 @@ import path from 'node:path';
 import { copyDesignTemplates, initProject, upgradeProject } from '../lib/init.mjs';
 import {
   APPROVED_STATUSES,
+  AmbiguousIndexRowError,
+  ID_PART_SRC,
   LIVE_STATUS,
   WORK_KINDS,
   baselineIsTemplate,
   checkAcCoverage,
+  docTitle,
   hasBrd,
   hasNonSetupCr,
   markLive,
   nextCrNumber,
+  numberOf,
   readStatus,
   setStatus,
   slugify,
@@ -21,6 +25,18 @@ import {
   workDocSlug,
   writeIndexRow,
 } from '../lib/analysis.mjs';
+import {
+  fileInRef,
+  findMainConflict,
+  isMergedIntoMain,
+  replaceAcIds,
+  replaceAcIdsInFiles,
+  replaceBranchName,
+  replaceDocName,
+  replaceHeading,
+  replaceIndexRow,
+  workIdInUse,
+} from '../lib/renumber.mjs';
 import { branchNames, currentBranch, gitRun, gitSpawn, unpushedFiles, userName } from '../lib/git.mjs';
 import { loadConfig, projectSlug, validateFrontendPaths } from '../lib/config.mjs';
 import { sdlcRootOf, toplevelOf } from '../lib/project.mjs';
@@ -58,6 +74,16 @@ import {
   setDesignStatus,
 } from '../lib/design.mjs';
 import { openFile } from '../lib/open.mjs';
+import {
+  INVALID_CODE_MSG,
+  codeOwners,
+  codeTakenMsg,
+  isValidCode,
+  noCodeMsg,
+  readCode,
+  suggestCode,
+  writeCode,
+} from '../lib/person.mjs';
 import { approvalError, crState } from '../lib/cr.mjs';
 import { DockerError, checkCompose, composeConfig, composeFile, composeRun, hasDb } from '../lib/docker.mjs';
 import { waitHealthy } from '../lib/health.mjs';
@@ -159,6 +185,16 @@ function hasOriginMain(root) {
   return gitRun(root, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main']).ok;
 }
 
+// Ana sürüm karşılaştırmalarında kullanılacak ref: origin/main yerel main'den yeni commit içeriyorsa
+// origin/main, aksi halde yerel main. Fetch çağıranın işidir (merge fetch eder, renumber etmez).
+function mainRef(root) {
+  if (hasOriginMain(root)) {
+    const ahead = gitRun(root, ['rev-list', '--count', 'main..origin/main']);
+    if (ahead.ok && Number(ahead.out) > 0) return 'origin/main';
+  }
+  return 'main';
+}
+
 // Mevcut branch'in iş kalemi (CR/BRD/BF) bilgisi:
 // { branch, cr: { kind, prefix, number, docPath (mutlak), slug, status, userApproval } | null }.
 function currentCr(root) {
@@ -170,7 +206,7 @@ function currentCr(root) {
 
 function requireCr(root, hint) {
   const { branch, cr } = currentCr(root);
-  if (!cr) fail(`${hint} Şu anki branch: ${branch ?? '(yok)'}. Bir CR, BRD veya BF branch'ine (cr/NNN-ad, brd/NNN-ad ya da bf/NNN-ad) geçin.`);
+  if (!cr) fail(`${hint} Şu anki branch: ${branch ?? '(yok)'}. Bir CR, BRD veya BF branch'ine (cr/NNN-ad, brd/NNN-ad ya da bf/NNN-ad; kişi kodlu: cr/016ma-ad) geçin.`);
   return { branch, ...cr };
 }
 
@@ -248,7 +284,15 @@ function cmdInit({ opts }, cwd) {
   let md = fs.readFileSync(path.join(root, 'docs', 'analysis', 'cr', '_SABLON.md'), 'utf8');
   md = md.replaceAll('{{NNN}}', () => '000').replaceAll('{{BASLIK}}', () => title);
   md = md.replace(/^Bu değişiklik neden isteniyor\?.*$/m, () => 'Projeye SDLC süreç iskeletini (şablonlar, ayarlar, dersler dosyası) kurar.');
-  md = setStatus(md, 'Onaylandı', { approver: userName(root), date });
+  // Kurulum CR'ı kişi kodu gerektirmez: Açan satırı ad ve kod varsa dolar, yoksa kaldırılır; yer tutucu kalmaz.
+  const acanName = userName(root);
+  const acanCode = readCode(root);
+  if (md.includes('{{ACAN}}')) {
+    md = acanName && acanCode && isValidCode(acanCode)
+      ? md.replaceAll('{{ACAN}}', () => `${acanName} (${acanCode})`)
+      : md.replace(/^Açan: \{\{ACAN\}\}[^\r\n]*(?:\r?\n|$)/m, '');
+  }
+  md = setStatus(md, 'Onaylandı', { approver: acanName, date });
   fs.writeFileSync(crPath, md);
 
   const indexPath = path.join(root, 'docs', 'analysis', 'INDEX.md');
@@ -297,10 +341,21 @@ function openWorkItem(cwd, kind, title, { baseline = false } = {}) {
   if (!title) fail(`--title zorunlu. Örnek: sdlc new-${kind} --title "${TITLE_EXAMPLES[kind]}"`);
   const slug = slugify(title);
   if (!slug) fail('Başlıktan geçerli bir ad üretilemedi. Harf veya rakam içeren bir başlık verin.');
+  // Kişi kodu ve sahibi main'e geçmeden denetlenir: hata kullanıcıyı başladığı dalda bırakır.
+  // Fetch sahiplik taramasından önce yapılır (uzak dallar görülsün), yine de hiçbir checkout'tan önce.
+  const name = userName(root);
+  if (!name) fail(USER_NAME_MSG);
+  const code = readCode(root);
+  if (!code) fail(noCodeMsg(suggestCode(name)));
+  if (!isValidCode(code)) fail(INVALID_CODE_MSG);
   requireCleanTree(root);
 
   const origin = hasOrigin(root);
   if (origin) gitRun(root, ['fetch', '--quiet', 'origin']);
+  const owners = codeOwners(root).get(code);
+  const otherOwner = owners ? [...owners].find((owner) => owner !== name) : undefined;
+  if (otherOwner !== undefined) fail(codeTakenMsg(code, otherOwner));
+
   const startBranch = currentBranch(root);
   git(root, 'checkout', 'main');
   if (origin && hasOriginMain(root)) {
@@ -318,16 +373,22 @@ function openWorkItem(cwd, kind, title, { baseline = false } = {}) {
     }
     fail(blocked);
   }
-  const number = nextCrNumber(root, branches);
-  const branch = `${branchPrefix}/${number}-${slug}`;
+  const identity = `${nextCrNumber(root, branches)}${code}`;
+  const branch = `${branchPrefix}/${identity}-${slug}`;
   git(root, 'checkout', '-b', branch);
 
-  const docRel = `${dir}/${prefix}-${number}-${slug}.md`;
-  const md = workTemplate(root, kind).replaceAll('{{NNN}}', () => number).replaceAll('{{BASLIK}}', () => title);
+  const docRel = `${dir}/${prefix}-${identity}-${slug}.md`;
+  let md = workTemplate(root, kind)
+    .replaceAll('{{NNN}}', () => identity)
+    .replaceAll('{{BASLIK}}', () => title);
+  const acan = `${name} (${code})`;
+  if (md.includes('{{ACAN}}')) md = md.replaceAll('{{ACAN}}', () => acan);
+  else if (/^Açan:/m.test(md)) md = md.replace(/^Açan:.*$/m, () => `Açan: ${acan}`);
+  else md = md.replace(/^Durum:.*$/m, (line) => `${line}\nAçan: ${acan}`);
   fs.mkdirSync(path.join(root, ...dir.split('/')), { recursive: true });
   fs.writeFileSync(path.join(root, ...docRel.split('/')), md);
-  writeIndexRow(root, { nnn: number, title, status: 'Taslak', date: today(), prefix });
-  return { kind, number, branch, docPath: docRel };
+  writeIndexRow(root, { nnn: identity, title, status: 'Taslak', date: today(), prefix });
+  return { kind, number: identity, branch, docPath: docRel };
 }
 
 const BASELINE_CR_TITLE = 'Mevcut sistem analizi';
@@ -344,6 +405,128 @@ function cmdNewBrd({ opts }, cwd) {
 
 function cmdNewBf({ opts }, cwd) {
   return openWorkItem(cwd, 'bf', strOpt(opts, 'title'));
+}
+
+// Kişi kodu: değersiz çıktı mevcut ve önerilen kodu verir; --set kodu depo düzeyinde yazar.
+function cmdKod({ opts }, cwd) {
+  const root = requireProject(cwd);
+  const name = userName(root);
+  if (opts.set !== undefined) {
+    const code = strOpt(opts, 'set');
+    if (!code || !isValidCode(code)) fail(INVALID_CODE_MSG);
+    if (!name) fail(USER_NAME_MSG);
+    const owners = codeOwners(root).get(code);
+    const otherOwner = owners ? [...owners].find((owner) => owner !== name) : undefined;
+    if (otherOwner !== undefined) fail(codeTakenMsg(code, otherOwner));
+    writeCode(root, code);
+    return { code, name };
+  }
+  return { code: readCode(root), suggested: suggestCode(name), name };
+}
+
+// Numara değiştirme: dokümanı, başlığı, AC kimliklerini, INDEX satırını ve dal adını yeni kimliğe taşır.
+const RENUMBER_HINT = "Numara değiştirme yalnızca bir CR, BRD veya BF branch'inde yapılabilir.";
+const RENUMBER_TO_RE = new RegExp(`^${ID_PART_SRC}$`);
+const RENUMBER_MERGED_MSG = 'Ana sürüme birleşmiş bir işin numarası değiştirilemez.';
+
+function cmdRenumber({ opts }, cwd) {
+  const root = requireProject(cwd);
+  const cr = requireCr(root, RENUMBER_HINT);
+  requireCleanTree(root);
+  const branches = branchNames(root);
+
+  let to;
+  if (opts.to !== undefined) {
+    const value = typeof opts.to === 'string' ? opts.to : '';
+    if (!RENUMBER_TO_RE.test(value)) fail(`--to geçersiz: ${value} (ör. 016ma)`);
+    to = value;
+  } else {
+    const code = readCode(root);
+    if (!code) fail(noCodeMsg(suggestCode(userName(root))));
+    if (!isValidCode(code)) fail(INVALID_CODE_MSG);
+    const candidate = `${String(numberOf(cr.number)).padStart(3, '0')}${code}`;
+    to = workIdInUse(root, cr.kind, candidate, branches) ? `${nextCrNumber(root, branches)}${code}` : candidate;
+  }
+  if (workIdInUse(root, cr.kind, to, branches)) fail(`${cr.prefix}-${to} zaten kullanılıyor.`);
+
+  const md = fs.readFileSync(cr.docPath, 'utf8');
+  const title = docTitle(md, null);
+  // Aynı dosya adı başka bir işe ait olabilir (iki bağlantısız CR-016-indirim.md); yalnız başlık da
+  // eşleşiyorsa iş ana sürüme birleşmiş sayılır. Karşılaştırma ref'i: origin/main yerel main'den yeniyse o.
+  const ref = mainRef(root);
+  if (isMergedIntoMain(root, cr.docPath, { prefix: cr.prefix, number: cr.number, title, ref })) fail(RENUMBER_MERGED_MSG);
+
+  const { kind, prefix, branch } = cr;
+  const { branch: branchPrefix } = WORK_KINDS[kind];
+  const oldAbs = cr.docPath;
+  const newAbs = path.join(path.dirname(oldAbs), replaceDocName(path.basename(oldAbs), prefix, cr.number, to));
+  const oldRel = rel(root, oldAbs);
+  const newRel = rel(root, newAbs);
+  // Ana sürümde aynı yolda başka bir işin dokümanı varsa `git mv` onu bir yeniden adlandırma sayar ve
+  // birleştirmede öteki işin dokümanını siler. Bu durumda yeni dosya ayrı yazılır, eski yol ana sürümün
+  // sürümüne geri alınır.
+  const samePathOtherWork = fileInRef(root, oldRel, ref);
+
+  // INDEX satırı önce hesaplanır: satır başlıkla belirlenemiyorsa hiçbir dosya değiştirilmeden durulur.
+  const indexRel = 'docs/analysis/INDEX.md';
+  const indexPath = path.join(root, ...indexRel.split('/'));
+  let indexAfter = null;
+  if (fs.existsSync(indexPath)) {
+    const before = fs.readFileSync(indexPath, 'utf8');
+    try {
+      const after = replaceIndexRow(before, prefix, cr.number, to, title);
+      if (after !== before) indexAfter = after;
+    } catch (e) {
+      fail(e.message);
+    }
+  }
+
+  // Önce test dosyaları (doküman hariç), sonra doküman: doküman testPaths altındaysa çift işlenmez.
+  const { changed, skippedAcIds } = replaceAcIdsInFiles(root, loadConfig(root).testPaths, cr.number, to, { exclude: [oldAbs], ref });
+  let newMd = replaceAcIds(replaceHeading(md, prefix, cr.number, to), cr.number, to);
+  // Eski biçimdeki dokümanda Açan satırı yoksa ve yeni kimlik kişi kodu taşıyorsa başlık bloğuna eklenir.
+  const newCode = to.slice(3);
+  if (newCode !== '' && !/^Açan:/m.test(newMd)) {
+    const name = userName(root);
+    if (name) newMd = newMd.replace(/^Durum:.*$/m, (line) => `${line}\nAçan: ${name} (${newCode})`);
+  }
+  if (samePathOtherWork) {
+    fs.writeFileSync(newAbs, newMd);
+    git(root, 'checkout', ref, '--', oldRel);
+  } else {
+    git(root, 'mv', oldRel, newRel);
+    fs.writeFileSync(newAbs, newMd);
+  }
+  if (indexAfter !== null) fs.writeFileSync(indexPath, indexAfter);
+
+  git(root, 'add', '-A');
+  git(root, 'commit', '-m', `chore: ${prefix}-${cr.number} → ${prefix}-${to} (renumber)`);
+
+  const newBranch = replaceBranchName(branch, branchPrefix, cr.number, to);
+  git(root, 'branch', '-m', newBranch);
+  // Upstream eski dalı gösteriyor; hata (upstream yoksa) yok sayılır.
+  gitRun(root, ['branch', '--unset-upstream']);
+
+  // Atlanan kimlikler sessiz kalmasın: ana sürümde de bulunan kimlikleri kullanıcı elle kontrol etsin.
+  for (const { file, ids } of skippedAcIds) {
+    process.stderr.write(`Uyarı: şu dosyalarda ana sürümde de bulunan kimlikler değiştirilmedi; elle kontrol edin: ${file} (${ids.join(', ')})\n`);
+  }
+
+  return {
+    from: cr.number,
+    to,
+    branch: newBranch,
+    oldBranch: branch,
+    docPath: newRel,
+    changedFiles: [...new Set([
+      newRel,
+      ...(samePathOtherWork ? [oldRel] : []),
+      ...changed,
+      ...(indexAfter !== null ? [indexRel] : []),
+    ])].sort(),
+    skippedAcIds,
+    pushed: false,
+  };
 }
 
 function cmdApprove(_args, cwd) {
@@ -395,7 +578,7 @@ function cmdBfStart(_args, cwd) {
     fail(e.message);
   }
   fs.writeFileSync(state.docPath, next);
-  const title = /^# .*? — (.+)$/m.exec(md)?.[1].trim() ?? workDocSlug(state.docPath, state.prefix);
+  const title = docTitle(md, workDocSlug(state.docPath, state.prefix));
   writeIndexRow(root, { nnn: state.number, title, status: 'Geliştirmede', date, prefix: state.prefix });
   return { kind: 'bf', number: state.number, status: 'Geliştirmede', startedBy, date };
 }
@@ -441,6 +624,17 @@ function cmdMerge(_args, cwd) {
   const root = requireProject(cwd);
   const { branch, ...cr } = requireCr(root, 'Birleştirme yalnızca bir CR, BRD veya BF branch\'inden yapılabilir.');
   const md = fs.readFileSync(cr.docPath, 'utf8');
+  // Çakışma denetimi durum/onay denetimlerinden önce: kullanıcı önce renumber yönergesini görsün.
+  // Denetimden önce fetch edilir ki yerel main eski olsa da uzak main'deki iş görülsün; checkout yapılmaz,
+  // böylece ret kullanıcıyı dalında bırakır. Ana sürümde aynı türde, aynı tam kimlikte ama başka dosya adlı
+  // iş varsa birleştirme durur; dal değişmez.
+  const origin = hasOrigin(root);
+  if (origin) gitRun(root, ['fetch', '--quiet', 'origin']);
+  const title = docTitle(md, workDocSlug(cr.docPath, cr.prefix));
+  const conflict = findMainConflict(root, { ...cr, branch, title, ref: mainRef(root) });
+  if (conflict !== null) {
+    fail(`Ana sürümde aynı numaralı başka bir iş var (${itemId(cr)}: ${conflict.title}). Önce bu işin numarasını değiştirin: sdlc renumber`);
+  }
   const status = readStatus(md);
   if (cr.kind === 'bf' && status === 'Taslak') fail(bfMergeNotStartedMsg(cr.number));
   if (!APPROVED_STATUSES.includes(status)) {
@@ -453,16 +647,12 @@ function cmdMerge(_args, cwd) {
   requireCleanTree(root);
   const config = loadConfig(root);
 
-  const origin = hasOrigin(root);
   git(root, 'checkout', 'main');
   // İş kalemi branch'ine dönüş; başarısızsa mesaja eklenecek not döner.
   const back = () => (gitRun(root, ['checkout', branch]).ok ? '' : `\nUyarı: '${branch}' branch'ine dönülemedi, şu an main üzerindesiniz.`);
-  if (origin) {
-    gitRun(root, ['fetch', '--quiet', 'origin']);
-    if (hasOriginMain(root)) {
-      const p = gitRun(root, ['pull', '--ff-only', 'origin', 'main']);
-      if (!p.ok) fail(`Uzak main güncellenemedi (git pull başarısız): ${p.err}${back()}`);
-    }
+  if (origin && hasOriginMain(root)) {
+    const p = gitRun(root, ['pull', '--ff-only', 'origin', 'main']);
+    if (!p.ok) fail(`Uzak main güncellenemedi (git pull başarısız): ${p.err}${back()}`);
   }
 
   // Testler main'in test komutuyla çalışır: CR kendi test komutunu değiştirerek kapıyı zayıflatamaz.
@@ -1113,6 +1303,8 @@ export const COMMANDS = {
   'new-cr': cmdNewCr,
   'new-brd': cmdNewBrd,
   'new-bf': cmdNewBf,
+  kod: cmdKod,
+  renumber: cmdRenumber,
   'bf-start': cmdBfStart,
   approve: cmdApprove,
   'set-status': cmdSetStatus,
@@ -1152,7 +1344,8 @@ export function main(argv, cwd = process.cwd()) {
     return 0;
   };
   const bad = (e) => {
-    process.stderr.write(`${e instanceof CliError || e instanceof RemoteError ? e.message : `Beklenmeyen hata: ${e.message}`}\n`);
+    const known = e instanceof CliError || e instanceof RemoteError || e instanceof AmbiguousIndexRowError;
+    process.stderr.write(`${known ? e.message : `Beklenmeyen hata: ${e.message}`}\n`);
     return 1;
   };
   try {

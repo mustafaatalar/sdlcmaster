@@ -25,8 +25,9 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
 2. İstek ekranlara (ön yüze) dokunuyorsa önce `node "<eklenti>/bin/sdlc.mjs" design-status` çalıştır:
    `frontendCode` `true` (ya da `frontendPaths` boş ama ön yüz dosyaları görünüyor) ve `design.exists`
    `false` ise önce `ui-design` (Kip 2: mevcut ön yüzden tasarım çıkarma) ile tasarımı onaylatıp ana sürüme al, sonra bu adıma dön.
-   `node "<eklenti>/bin/sdlc.mjs" new-cr --title "<başlık>"` çalıştır. Çıktıda `number` (NNN), `branch` ve
-   `docPath` gelir. Kaydedilmemiş değişiklik hatası gelirse kullanıcıya sor; onun onayıyla bunları ya mevcut
+   `node "<eklenti>/bin/sdlc.mjs" new-cr --title "<başlık>"` çalıştır. Çıktıda `number` (NNN, işin kimliği; ör.
+   `016ma`), `branch` ve `docPath` gelir. "Kişi kodunuz ayarlı değil" hatasında önerilen kodu kullanıcıya onaylat,
+   `node "<eklenti>/bin/sdlc.mjs" kod --set <kod>` çalıştır ve tekrar dene. Kaydedilmemiş değişiklik hatası gelirse kullanıcıya sor; onun onayıyla bunları ya mevcut
    CR branch'inde commit et ya da `git stash` ile kenara koy. main üzerinde asla commit etme.
    "Bu projede henüz iş analizi yok" hatası gelirse bunu aşmaya çalışma: `sdlc` skill'ine dön; yeni ürün ise
    ilk analiz `brd-analysis` ile BRD olarak, mevcut kod varsa önce `baseline-analysis` ile yapılır.
@@ -54,7 +55,7 @@ description: "SDLC projesinde yeni bir değişiklik talebi (CR) için iş analiz
      benzeyen standart form, liste ve ayrıntı ekranlarında gerekmez. İstisna: `design-status` çıktısında
      `design.exists` `false` ve `frontendCode` `false` ise ve istek ekran ekliyorsa (projenin ilk ekranları)
      standart ekranlarda da notu ekle ve `design-required` çalıştır; tasarım `ui-design` ile önce kurulur.
-   - Kabul kriterleri (8): her biri `AC-<NNN>-<NN>` kimlikli (NNN bu CR'ın numarası, NN 01'den artan),
+   - Kabul kriterleri (8): her biri `AC-<NNN>-<NN>` kimlikli (NNN bu CR'ın kimliği, ör. `016ma`; NN 01'den artan),
      Given / When / Then biçiminde ve otomatik testle doğrulanabilir olmalı. "Hızlı", "kullanıcı dostu" gibi
      ölçülemeyen ifadeler yerine gözlenebilir sonuç yaz (ör. "Then fatura PDF olarak iner").
    - Bilmediğin her şeyi tahmin etme; "Açık sorular" bölümüne yaz.

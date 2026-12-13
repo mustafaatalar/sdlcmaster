@@ -56,7 +56,7 @@ for (const name of SKILLS) {
     assert.equal(fm.name, name);
     assert.ok((fm.description ?? '').length >= 40, 'description en az 40 karakter olmalı');
     const lines = md.split(/\r?\n/).length;
-    assert.ok(lines >= 40 && lines <= 160, `${name} odaklı kalmalı (${lines} satır)`);
+    assert.ok(lines >= 40 && lines <= 180, `${name} odaklı kalmalı (${lines} satır)`);
   });
 
   test(`${name}: sade Türkçe iletişim kuralı ve CLI sözleşmesi`, () => {
@@ -92,6 +92,14 @@ test('bugfix: hatayı tekrarlar, onay kararını verir, kapsamı korur ve birle�
     'Ana sürüme birleştireyim mi?', 'superpowers:test-driven-development', 'cr-analysis', 'lesson',
   ]) {
     assert.ok(md.includes(s), `bugfix "${s}" içermeli`);
+  }
+});
+
+test('kişi kodu: sdlc renumber ve kod --set; iş açan skill\'ler kod --set anar', () => {
+  const sdlcMd = skill('sdlc');
+  for (const s of ['renumber', 'kod --set']) assert.ok(sdlcMd.includes(s), `sdlc "${s}" içermeli`);
+  for (const name of ['cr-analysis', 'brd-analysis', 'bugfix']) {
+    assert.ok(skill(name).includes('kod --set'), `${name} "kod --set" içermeli`);
   }
 });
 
