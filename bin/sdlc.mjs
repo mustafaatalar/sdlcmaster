@@ -5,6 +5,7 @@ import path from 'node:path';
 import { copyDesignTemplates, initProject, upgradeProject } from '../lib/init.mjs';
 import {
   APPROVED_STATUSES,
+  ID_PART_SRC,
   LIVE_STATUS,
   WORK_KINDS,
   baselineIsTemplate,
@@ -13,6 +14,7 @@ import {
   hasNonSetupCr,
   markLive,
   nextCrNumber,
+  numberOf,
   readStatus,
   setStatus,
   slugify,
@@ -21,6 +23,17 @@ import {
   workDocSlug,
   writeIndexRow,
 } from '../lib/analysis.mjs';
+import {
+  findMainConflict,
+  isMergedIntoMain,
+  replaceAcIds,
+  replaceAcIdsInFiles,
+  replaceBranchName,
+  replaceDocName,
+  replaceHeading,
+  replaceIndexRow,
+  workIdInUse,
+} from '../lib/renumber.mjs';
 import { branchNames, currentBranch, gitRun, gitSpawn, unpushedFiles, userName } from '../lib/git.mjs';
 import { loadConfig, projectSlug, validateFrontendPaths } from '../lib/config.mjs';
 import { sdlcRootOf, toplevelOf } from '../lib/project.mjs';
@@ -390,6 +403,77 @@ function cmdKod({ opts }, cwd) {
   return { code: readCode(root), suggested: suggestCode(name), name };
 }
 
+// Numara değiştirme: dokümanı, başlığı, AC kimliklerini, INDEX satırını ve dal adını yeni kimliğe taşır.
+const RENUMBER_HINT = "Numara değiştirme yalnızca bir CR, BRD veya BF branch'inde yapılabilir.";
+const RENUMBER_TO_RE = new RegExp(`^${ID_PART_SRC}$`);
+const RENUMBER_MERGED_MSG = 'Ana sürüme birleşmiş bir işin numarası değiştirilemez.';
+
+function cmdRenumber({ opts }, cwd) {
+  const root = requireProject(cwd);
+  const cr = requireCr(root, RENUMBER_HINT);
+  requireCleanTree(root);
+  const branches = branchNames(root);
+
+  let to;
+  if (opts.to !== undefined) {
+    const value = typeof opts.to === 'string' ? opts.to : '';
+    if (!RENUMBER_TO_RE.test(value)) fail(`--to geçersiz: ${value} (ör. 016ma)`);
+    to = value;
+  } else {
+    const code = readCode(root);
+    if (!code) fail(noCodeMsg(suggestCode(userName(root))));
+    if (!isValidCode(code)) fail(INVALID_CODE_MSG);
+    const candidate = `${String(numberOf(cr.number)).padStart(3, '0')}${code}`;
+    to = workIdInUse(root, cr.kind, candidate, branches) ? `${nextCrNumber(root, branches)}${code}` : candidate;
+  }
+  if (workIdInUse(root, cr.kind, to, branches)) fail(`${cr.prefix}-${to} zaten kullanılıyor.`);
+  if (isMergedIntoMain(root, cr.docPath)) fail(RENUMBER_MERGED_MSG);
+
+  const { kind, prefix, branch } = cr;
+  const { branch: branchPrefix } = WORK_KINDS[kind];
+  const oldAbs = cr.docPath;
+  const newAbs = path.join(path.dirname(oldAbs), replaceDocName(path.basename(oldAbs), prefix, cr.number, to));
+  const oldRel = rel(root, oldAbs);
+  const newRel = rel(root, newAbs);
+
+  // Önce test dosyaları (doküman hariç), sonra doküman: doküman testPaths altındaysa çift işlenmez.
+  const changedFiles = replaceAcIdsInFiles(root, loadConfig(root).testPaths, cr.number, to, { exclude: [oldAbs] });
+  git(root, 'mv', oldRel, newRel);
+
+  const md = fs.readFileSync(newAbs, 'utf8');
+  const title = /^# .*? — (.+)$/m.exec(md)?.[1].trim() ?? null;
+  fs.writeFileSync(newAbs, replaceAcIds(replaceHeading(md, prefix, cr.number, to), cr.number, to));
+
+  const indexRel = 'docs/analysis/INDEX.md';
+  const indexPath = path.join(root, ...indexRel.split('/'));
+  let indexChanged = false;
+  if (fs.existsSync(indexPath)) {
+    const before = fs.readFileSync(indexPath, 'utf8');
+    const after = replaceIndexRow(before, prefix, cr.number, to, title);
+    if (after !== before) {
+      fs.writeFileSync(indexPath, after);
+      indexChanged = true;
+    }
+  }
+
+  git(root, 'add', '-A');
+  git(root, 'commit', '-m', `chore: ${prefix}-${cr.number} → ${prefix}-${to} (renumber)`);
+
+  const newBranch = replaceBranchName(branch, branchPrefix, cr.number, to);
+  git(root, 'branch', '-m', newBranch);
+  // Upstream eski dalı gösteriyor; hata (upstream yoksa) yok sayılır.
+  gitRun(root, ['branch', '--unset-upstream']);
+
+  return {
+    from: cr.number,
+    to,
+    branch: newBranch,
+    oldBranch: branch,
+    docPath: newRel,
+    changedFiles: [...new Set([newRel, ...changedFiles, ...(indexChanged ? [indexRel] : [])])].sort(),
+  };
+}
+
 function cmdApprove(_args, cwd) {
   const root = requireProject(cwd);
   const cr = requireCr(root, 'Onay yalnızca bir CR, BRD veya BF branch\'inde verilebilir.');
@@ -495,6 +579,11 @@ function cmdMerge(_args, cwd) {
     fail(bfMergeNeedsApprovalMsg(cr.number));
   }
   requireCleanTree(root);
+  // Ana sürümde aynı türde, aynı tam kimlikte ama başka dosya adlı iş varsa birleştirme durur; dal değişmez.
+  const conflict = findMainConflict(root, { ...cr, branch });
+  if (conflict !== null) {
+    fail(`Ana sürümde aynı numaralı başka bir iş var (${itemId(cr)}: ${conflict.title}). Önce bu işin numarasını değiştirin: sdlc renumber`);
+  }
   const config = loadConfig(root);
 
   const origin = hasOrigin(root);
@@ -1158,6 +1247,7 @@ export const COMMANDS = {
   'new-brd': cmdNewBrd,
   'new-bf': cmdNewBf,
   kod: cmdKod,
+  renumber: cmdRenumber,
   'bf-start': cmdBfStart,
   approve: cmdApprove,
   'set-status': cmdSetStatus,

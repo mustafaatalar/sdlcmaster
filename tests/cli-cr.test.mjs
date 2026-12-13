@@ -349,6 +349,86 @@ test('merge: CR testCommand\'ı değiştirdiyse testCommandChanged bildirilir', 
   assert.equal(r.testCommandChanged, true);
 });
 
+// --- Review Focus 2: ana sürümde aynı kimlikli başka iş ---
+
+function writeCrDoc(dir, rel, title, status = 'Onaylandı') {
+  const file = path.join(dir, ...rel.split('/'));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `# ${title}\n\nDurum: ${status}\n`);
+}
+
+function commitAll(dir, msg) {
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', msg);
+}
+
+// Bağlantısız iki iş benzetimi: cr/016-b, ana sürüm CR-016-a'yı almadan önce ayrılır; dalda yalnız kendi dokümanı var.
+function divergedPair(dir) {
+  git(dir, 'checkout', '-q', '-b', 'cr/016-b');
+  writeCrDoc(dir, 'docs/analysis/cr/CR-016-b.md', 'CR-016 — B İşi');
+  commitAll(dir, 'dal işi');
+  git(dir, 'checkout', '-q', 'main');
+  writeCrDoc(dir, 'docs/analysis/cr/CR-016-a.md', 'CR-016 — A İşi');
+  commitAll(dir, 'main işi');
+  git(dir, 'checkout', '-q', 'cr/016-b');
+}
+
+test('merge: ana sürümde aynı numaralı başka iş varsa durur, dal ve main değişmez', () => {
+  const dir = project();
+  divergedPair(dir);
+  const mainBefore = git(dir, 'rev-parse', 'main').trim();
+
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.equal(r.stderr.trim(), 'Ana sürümde aynı numaralı başka bir iş var (CR-016: A İşi). Önce bu işin numarasını değiştirin: sdlc renumber');
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016-b');
+  assert.equal(git(dir, 'rev-parse', 'main').trim(), mainBefore);
+  assert.equal(git(dir, 'status', '--porcelain').trim(), '');
+});
+
+test('merge: renumber sonrası eski numaralı işle birleşir', () => {
+  const dir = project();
+  divergedPair(dir);
+
+  const renumbered = json(sdlc(dir, 'renumber'));
+  assert.equal(renumbered.to, '016ma');
+  const r = json(sdlc(dir, 'merge'));
+  assert.equal(r.merged, true);
+  assert.equal(r.number, '016ma');
+  const files = git(dir, 'ls-tree', '--name-only', 'main:docs/analysis/cr').trim().split('\n');
+  assert.ok(files.includes('CR-016-a.md'), 'eski iş ana sürümde kalır');
+  assert.ok(files.includes('CR-016ma-b.md'), 'yeni kimlikli iş ana sürüme birleşir');
+});
+
+test('merge: çalışma ağacında main\'in aynı kimlikli dokümanı varken de çakışma yakalanır', () => {
+  const dir = project();
+  writeCrDoc(dir, 'docs/analysis/cr/CR-016-a.md', 'CR-016 — A İşi');
+  commitAll(dir, 'main işi');
+  // Dal main'den sonra açıldı: çalışma ağacında A ve B dokümanları yan yana.
+  git(dir, 'checkout', '-q', '-b', 'cr/016-b');
+  writeCrDoc(dir, 'docs/analysis/cr/CR-016-b.md', 'CR-016 — B İşi');
+  commitAll(dir, 'dal işi');
+
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), 'Ana sürümde aynı numaralı başka bir iş var (CR-016: A İşi). Önce bu işin numarasını değiştirin: sdlc renumber');
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016-b');
+});
+
+test('merge: CR-016 ile CR-016ma aynı iş sayılmaz', () => {
+  const dir = project();
+  writeCrDoc(dir, 'docs/analysis/cr/CR-016-a.md', 'CR-016 — A İşi');
+  commitAll(dir, 'main işi');
+  git(dir, 'checkout', '-q', '-b', 'cr/016ma-b');
+  writeCrDoc(dir, 'docs/analysis/cr/CR-016ma-b.md', 'CR-016ma — B İşi');
+  commitAll(dir, 'dal işi');
+
+  const r = json(sdlc(dir, 'merge'));
+  assert.equal(r.merged, true);
+  assert.equal(r.number, '016ma');
+});
+
 test('CLI kökü: SDLC projesi içindeki ayrı git deposunda SDLC hazır değil', () => {
   const dir = project();
   const nested = path.join(dir, 'vendor', 'lib');

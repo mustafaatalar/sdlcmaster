@@ -1,0 +1,255 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { makeTempRepo, git } from './helpers.mjs';
+import { initProject } from '../lib/init.mjs';
+import { upsertIndexRow } from '../lib/analysis.mjs';
+import { INVALID_CODE_MSG, noCodeMsg } from '../lib/person.mjs';
+
+const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'sdlc.mjs');
+const sdlc = (cwd, ...args) => spawnSync('node', [BIN, ...args], { cwd, encoding: 'utf8' });
+const json = (r) => {
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+};
+const read = (dir, rel) => fs.readFileSync(path.join(dir, rel), 'utf8');
+const write = (dir, rel, text) => {
+  const file = path.join(dir, rel);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, text);
+};
+const commitAll = (dir, msg = 'x') => {
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-qm', msg);
+};
+
+const OLD_DOC = 'docs/analysis/cr/CR-016-indirim.md';
+const NEW_DOC = 'docs/analysis/cr/CR-016ma-indirim.md';
+const RENUMBER_HINT = "Numara değiştirme yalnızca bir CR, BRD veya BF branch'inde yapılabilir.";
+const BRANCH_HINT = "Bir CR, BRD veya BF branch'ine (cr/NNN-ad, brd/NNN-ad ya da bf/NNN-ad; kişi kodlu: cr/016ma-ad) geçin.";
+
+// Baseline doldurulmuş, iş açılabilen proje; user.name sabit, kişi kodu varsayılan ma.
+function project({ code = 'ma' } = {}) {
+  const dir = makeTempRepo();
+  initProject(dir, { name: 'deneme', testCommand: 'node -e ""' });
+  git(dir, 'config', 'user.name', 'Mustafa Atalar');
+  if (code !== null) git(dir, 'config', 'sdlc.kod', code);
+  write(dir, 'docs/analysis/baseline/00-sistem-ozeti.md', '# Sistem Özeti\n\nMevcut sistem.\n');
+  commitAll(dir, 'şablonlar');
+  return dir;
+}
+
+// Eski biçimde bir iş dalı: cr/016-indirim, CR-016-indirim.md (iki AC) ve INDEX satırı; commit atar.
+function oldStyleWork(dir) {
+  git(dir, 'checkout', '-q', '-b', 'cr/016-indirim');
+  write(dir, OLD_DOC, [
+    '# CR-016 — Sipariş İndirimi',
+    '',
+    'Durum: Onaylandı',
+    '',
+    '## 8. Kabul kriterleri',
+    '',
+    '- AC-016-01: Given bir, When iki, Then üç.',
+    '- AC-016-02: Given iki, When üç, Then dört.',
+    '',
+  ].join('\n'));
+  write(dir, 'docs/analysis/INDEX.md', upsertIndexRow(read(dir, 'docs/analysis/INDEX.md'), {
+    nnn: '016', title: 'Sipariş İndirimi', status: 'Onaylandı', date: '2026-12-13',
+  }));
+  commitAll(dir, 'eski iş');
+}
+
+test('renumber: doküman, başlık, AC kimlikleri, INDEX ve dal adı tek commit ile yenilenir', () => {
+  const dir = project();
+  oldStyleWork(dir);
+  const testBody = [
+    '// AC-016-01',
+    '// AC-016-02',
+    '// AC-0160-01',
+    '// AC-016ma-01 önceden kişi kodlu',
+    '// AC-116-01',
+    '// XAC-016-01x',
+    '',
+  ].join('\n');
+  write(dir, 'tests/a.test.js', testBody);
+  commitAll(dir, 'testler');
+  const beforeIndex = read(dir, 'docs/analysis/INDEX.md');
+  const beforeRow = beforeIndex.split('\n').find((l) => l.startsWith('| CR-016 |'));
+  assert.ok(beforeRow, 'başlangıç INDEX satırı bulunmalı');
+  const rowIndex = beforeIndex.split('\n').indexOf(beforeRow);
+  const commitsBefore = Number(git(dir, 'rev-list', '--count', 'HEAD').trim());
+
+  const r = json(sdlc(dir, 'renumber'));
+  assert.deepEqual(r, {
+    from: '016',
+    to: '016ma',
+    branch: 'cr/016ma-indirim',
+    oldBranch: 'cr/016-indirim',
+    docPath: NEW_DOC,
+    changedFiles: ['docs/analysis/INDEX.md', NEW_DOC, 'tests/a.test.js'],
+  });
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016ma-indirim');
+  assert.equal(fs.existsSync(path.join(dir, OLD_DOC)), false);
+  assert.equal(read(dir, NEW_DOC), [
+    '# CR-016ma — Sipariş İndirimi',
+    '',
+    'Durum: Onaylandı',
+    '',
+    '## 8. Kabul kriterleri',
+    '',
+    '- AC-016ma-01: Given bir, When iki, Then üç.',
+    '- AC-016ma-02: Given iki, When üç, Then dört.',
+    '',
+  ].join('\n'));
+  // Review Focus 3: benzer kimlikler değişmez, yalnızca tam AC-016-NN eşleşir.
+  assert.equal(read(dir, 'tests/a.test.js'), [
+    '// AC-016ma-01',
+    '// AC-016ma-02',
+    '// AC-0160-01',
+    '// AC-016ma-01 önceden kişi kodlu',
+    '// AC-116-01',
+    '// XAC-016-01x',
+    '',
+  ].join('\n'));
+  const afterLines = read(dir, 'docs/analysis/INDEX.md').split('\n');
+  assert.equal(afterLines[rowIndex], beforeRow.replace('| CR-016 |', '| CR-016ma |'));
+  assert.equal(afterLines.some((l) => l.startsWith('| CR-016 |')), false);
+
+  assert.equal(Number(git(dir, 'rev-list', '--count', 'HEAD').trim()), commitsBefore + 1);
+  assert.equal(git(dir, 'log', '-1', '--format=%s').trim(), 'chore: CR-016 → CR-016ma (renumber)');
+  assert.equal(git(dir, 'status', '--porcelain').trim(), '');
+});
+
+test('renumber: hedef kimlik kullanılıyorsa sonraki numara + kod seçilir', () => {
+  const dir = project();
+  write(dir, 'docs/analysis/cr/CR-016ma-baska.md', '# CR-016ma — Başka İş\n\nDurum: Onaylandı\n');
+  commitAll(dir, 'başka iş');
+  oldStyleWork(dir);
+
+  const r = json(sdlc(dir, 'renumber'));
+  assert.equal(r.from, '016');
+  assert.equal(r.to, '017ma');
+  assert.equal(r.branch, 'cr/017ma-indirim');
+  assert.equal(r.oldBranch, 'cr/016-indirim');
+  assert.equal(r.docPath, 'docs/analysis/cr/CR-017ma-indirim.md');
+  const doc = read(dir, r.docPath);
+  assert.match(doc, /^# CR-017ma — Sipariş İndirimi$/m);
+  assert.match(doc, /AC-017ma-01/);
+  assert.match(doc, /AC-017ma-02/);
+});
+
+test('renumber --to: verilen kimlik parçası kullanılır', () => {
+  const dir = project();
+  oldStyleWork(dir);
+
+  const r = json(sdlc(dir, 'renumber', '--to', '020ma'));
+  assert.equal(r.to, '020ma');
+  assert.equal(r.branch, 'cr/020ma-indirim');
+  assert.equal(r.docPath, 'docs/analysis/cr/CR-020ma-indirim.md');
+  assert.match(read(dir, r.docPath), /^# CR-020ma — Sipariş İndirimi$/m);
+  assert.match(read(dir, r.docPath), /AC-020ma-01/);
+});
+
+test('renumber: iş dalı değilken requireCr mesajıyla durur', () => {
+  const dir = project();
+  const r = sdlc(dir, 'renumber');
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.equal(r.stderr.trim(), `${RENUMBER_HINT} Şu anki branch: main. ${BRANCH_HINT}`);
+});
+
+test('renumber: kirli ağaçta mevcut mesajla durur', () => {
+  const dir = project();
+  oldStyleWork(dir);
+  write(dir, 'kirli.txt', 'x');
+  const before = git(dir, 'rev-parse', 'HEAD').trim();
+
+  const r = sdlc(dir, 'renumber');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), 'Çalışma dizininde kaydedilmemiş değişiklikler var. Önce bunları commit edin veya kaldırın.');
+  assert.equal(git(dir, 'rev-parse', 'HEAD').trim(), before);
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016-indirim');
+});
+
+test('renumber: geçersiz --to birebir mesajla reddedilir', () => {
+  const dir = project();
+  oldStyleWork(dir);
+
+  for (const bad of ['16ma', '016M', '016abcde']) {
+    const r = sdlc(dir, 'renumber', '--to', bad);
+    assert.equal(r.status, 1, bad);
+    assert.equal(r.stderr.trim(), `--to geçersiz: ${bad} (ör. 016ma)`, bad);
+  }
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016-indirim');
+});
+
+test('renumber: hedef kimlik kullanılıyorsa birebir mesajla durur', () => {
+  const dir = project();
+  oldStyleWork(dir);
+  write(dir, 'docs/analysis/cr/CR-016ma-baska.md', '# CR-016ma — Başka İş\n\nDurum: Onaylandı\n');
+  commitAll(dir, 'başka iş');
+  const before = git(dir, 'rev-parse', 'HEAD').trim();
+
+  const r = sdlc(dir, 'renumber', '--to', '016ma');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), 'CR-016ma zaten kullanılıyor.');
+  assert.equal(git(dir, 'rev-parse', 'HEAD').trim(), before);
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016-indirim');
+});
+
+test('renumber: ana sürüme birleşmiş işin numarası değiştirilemez', () => {
+  const dir = project();
+  write(dir, OLD_DOC, '# CR-016 — İndirim\n\nDurum: Onaylandı\n');
+  commitAll(dir, 'ana sürümde iş');
+  git(dir, 'checkout', '-q', '-b', 'cr/016-indirim');
+  const before = git(dir, 'rev-parse', 'HEAD').trim();
+
+  const r = sdlc(dir, 'renumber');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), 'Ana sürüme birleşmiş bir işin numarası değiştirilemez.');
+  assert.equal(git(dir, 'rev-parse', 'HEAD').trim(), before);
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016-indirim');
+  assert.equal(git(dir, 'status', '--porcelain').trim(), '');
+});
+
+test('renumber: kod ayarlı değilken öneriyle birebir hata', () => {
+  const dir = project({ code: null });
+  oldStyleWork(dir);
+
+  const r = sdlc(dir, 'renumber');
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.equal(r.stderr.trim(), noCodeMsg('ma'));
+});
+
+test('renumber: elle bozulmuş sdlc.kod değerini reddeder', () => {
+  const dir = project({ code: 'M1' });
+  oldStyleWork(dir);
+
+  const r = sdlc(dir, 'renumber');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), INVALID_CODE_MSG);
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016-indirim');
+});
+
+test('renumber: dal yeniden adlandırılır ve upstream bağı kaldırılır', () => {
+  const dir = project();
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-bare-'));
+  git(bare, 'init', '--bare', '-b', 'main');
+  git(dir, 'remote', 'add', 'origin', bare);
+  git(dir, 'push', '-q', '-u', 'origin', 'main');
+  oldStyleWork(dir);
+  git(dir, 'push', '-q', '-u', 'origin', 'cr/016-indirim');
+
+  const r = json(sdlc(dir, 'renumber'));
+  assert.equal(r.branch, 'cr/016ma-indirim');
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016ma-indirim');
+  const upstream = spawnSync('git', ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'], { cwd: dir, encoding: 'utf8' });
+  assert.notEqual(upstream.status, 0, 'upstream bağı kaldırılmalı');
+  // Eski uzak dal silinmez (silme kararı kullanıcıya sorulur).
+  assert.match(git(bare, 'branch').trim(), /cr\/016-indirim/);
+});
