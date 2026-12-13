@@ -131,7 +131,7 @@ için `design-required` ile işaretlemiştir. Analiz onaylandıktan sonra, plan 
 2. `design-status` çıktısında `design.from` `main` ise (tasarım ana sürümde onaylı, bu branch'teki `tasarim.md`
    hâlâ şablon ya da eski) önce `git merge main` ile güncel tasarım dosyalarını al; şablonu elle doldurma.
    `docs/design/` dosyaları hiç yoksa `node "<eklenti>/bin/sdlc.mjs" design-init` çalıştır.
-   `tasarim.md` ve `kurallar.md`'ye uyan `docs/design/ornekler/<NNN>-<ad>.html` örneğini yaz (NNN CR numarası)
+   `tasarim.md` ve `kurallar.md`'ye uyan `docs/design/ornekler/<NNN>-<ad>.html` örneğini yaz (NNN CR'ın kimliği, ör. `016ma`)
    ve `tasarim.md`'nin örnek sayfalar listesine ekle.
 3. Aç, düzeltme döngüsü ve onay (3–5. adım). Sonra `sdlc` skill'indeki plan adımına dön.
 

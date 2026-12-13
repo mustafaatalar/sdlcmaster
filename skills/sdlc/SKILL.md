@@ -120,8 +120,11 @@ dille söyler, doğru skill'e geçer. `superpowers:brainstorming` yerine bu akı
      belirsizse kullanıcıya sor.
    - Hata "Ana sürümde aynı numaralı başka bir iş var" ise (iki kişi aynı numarayı almış): önce
      `node "<eklenti>/bin/sdlc.mjs" renumber` çalıştır (bu işin numarası kişi kodlu yeni kimliğe geçer; dosya, başlık,
-     INDEX, dal adı ve bu işin testlerindeki `AC-` kimlikleri birlikte değişir), yeni dalı `git push -u origin <dal>`
-     ile gönder, eski uzak dalı silmek için kullanıcıya sor, sonra `merge`'ü tekrar çalıştır. Kullanıcıya anlat:
+     INDEX, dal adı ve bu işin testlerindeki `AC-` kimlikleri birlikte değişir; "kişi kodunuz ayarlı değil" derse
+     yukarıdaki kişi kodu adımını uygula). Çıktıdaki `skippedAcIds` boş değilse o dosyalarda bu işin kendi
+     testlerindeki eski kimlikleri yeni kimlikle elle değiştir (diğer kişinin testlerine dokunma), `ac-check`
+     çalıştır ve commit et. Sonra yeni dalı gönder (origin varsa `git push -u origin <dal>`), eski uzak dalı silmek
+     için kullanıcıya sor ve `merge`'ü tekrar çalıştır. Kullanıcıya anlat:
      "Bu numarayı başka bir arkadaşınız da almış; bu işin numarasını <yeni kimlik> yaptım."
 
 ## Arka plan işleri
