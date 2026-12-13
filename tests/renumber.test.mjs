@@ -64,6 +64,34 @@ function oldStyleWork(dir) {
   commitAll(dir, 'eski iş');
 }
 
+function withOrigin(dir) {
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-bare-'));
+  git(bare, 'init', '--bare', '-b', 'main');
+  git(dir, 'remote', 'add', 'origin', bare);
+  git(dir, 'push', '-q', '-u', 'origin', 'main');
+  return bare;
+}
+
+const INDEX_HEADER = [
+  '# İş Analizleri Dizini',
+  '',
+  '| No | Başlık | Durum | Tarih | Etkilenen modüller |',
+  '|---|---|---|---|---|',
+];
+
+function writeIndex(dir, rows) {
+  write(dir, 'docs/analysis/INDEX.md', [...INDEX_HEADER, ...rows, ''].join('\n'));
+}
+
+function cloneOf(bare, name) {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), `sdlc-${name}-`));
+  const clone = path.join(parent, name);
+  git(parent, 'clone', '-q', bare, clone);
+  git(clone, 'config', 'user.name', name);
+  git(clone, 'config', 'user.email', `${name}@example.com`);
+  return clone;
+}
+
 test('renumber: doküman, başlık, AC kimlikleri, INDEX ve dal adı tek commit ile yenilenir', () => {
   const dir = project();
   oldStyleWork(dir);
@@ -101,6 +129,7 @@ test('renumber: doküman, başlık, AC kimlikleri, INDEX ve dal adı tek commit 
     '# CR-016ma — Sipariş İndirimi',
     '',
     'Durum: Onaylandı',
+    'Açan: Mustafa Atalar (ma)',
     '',
     '## 8. Kabul kriterleri',
     '',
@@ -226,6 +255,44 @@ test('renumber --to: verilen kimlik parçası kullanılır', () => {
   assert.equal(r.docPath, 'docs/analysis/cr/CR-020ma-indirim.md');
   assert.match(read(dir, r.docPath), /^# CR-020ma — Sipariş İndirimi$/m);
   assert.match(read(dir, r.docPath), /AC-020ma-01/);
+});
+
+test('renumber: Açan satırı yoksa yeni kimliğin koduyla Durum altına eklenir', () => {
+  const dir = project();
+  oldStyleWork(dir);
+
+  json(sdlc(dir, 'renumber'));
+  const doc = read(dir, NEW_DOC);
+  assert.match(doc, /^Durum: Onaylandı\nAçan: Mustafa Atalar \(ma\)$/m);
+  assert.equal((doc.match(/^Açan:/gm) || []).length, 1);
+});
+
+test('renumber: yeni kimlik kod taşımıyorsa Açan satırı eklenmez', () => {
+  const dir = project();
+  oldStyleWork(dir);
+
+  json(sdlc(dir, 'renumber', '--to', '020'));
+  const doc = read(dir, 'docs/analysis/cr/CR-020-indirim.md');
+  assert.doesNotMatch(doc, /^Açan:/m);
+});
+
+test('renumber: var olan Açan satırı değiştirilmez', () => {
+  const dir = project();
+  git(dir, 'checkout', '-q', '-b', 'cr/016-indirim');
+  write(dir, OLD_DOC, [
+    '# CR-016 — Sipariş İndirimi',
+    '',
+    'Durum: Onaylandı',
+    'Açan: Eski Kişi (tu)',
+    '',
+  ].join('\n'));
+  writeIndex(dir, ['| CR-016 | Sipariş İndirimi | Onaylandı | 2026-12-13 | |']);
+  commitAll(dir, 'eski iş');
+
+  json(sdlc(dir, 'renumber'));
+  const doc = read(dir, NEW_DOC);
+  assert.equal((doc.match(/^Açan:/gm) || []).length, 1);
+  assert.match(doc, /^Açan: Eski Kişi \(tu\)$/m);
 });
 
 test('renumber: iş dalı değilken requireCr mesajıyla durur', () => {
@@ -370,6 +437,59 @@ test('renumber: ana sürümde de bulunan AC kimlikleri atlanır ve uyarı verili
   assert.match(read(dir, NEW_DOC), /AC-016ma-01/);
   assert.match(read(dir, NEW_DOC), /AC-016ma-02/);
   assert.equal(git(dir, 'status', '--porcelain').trim(), '');
+});
+
+test('renumber: birleşmiş denetimi origin/main kullanır (yerel main eski)', () => {
+  const dir = project();
+  const bare = withOrigin(dir);
+  git(dir, 'checkout', '-q', '-b', 'cr/016-indirim');
+  write(dir, OLD_DOC, '# CR-016 — Aynı İş\n\nDurum: Onaylandı\n');
+  writeIndex(dir, ['| CR-016 | Aynı İş | Onaylandı | 2026-12-13 | |']);
+  commitAll(dir, 'b işi');
+  // A aynı dosyayı aynı başlıkla ana sürüme gönderir; yerel main eski kalır.
+  const a = cloneOf(bare, 'a');
+  write(a, OLD_DOC, '# CR-016 — Aynı İş\n\nDurum: Onaylandı\n\nA sürümü.\n');
+  writeIndex(a, ['| CR-016 | Aynı İş | Onaylandı | 2026-12-13 | |']);
+  commitAll(a, 'a işi');
+  git(a, 'push', '-q', 'origin', 'main');
+  git(dir, 'fetch', '-q', 'origin');
+  const mainBefore = git(dir, 'rev-parse', 'main').trim();
+
+  const r = sdlc(dir, 'renumber');
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.equal(r.stderr.trim(), 'Ana sürüme birleşmiş bir işin numarası değiştirilemez.');
+  assert.equal(git(dir, 'rev-parse', 'main').trim(), mainBefore);
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016-indirim');
+});
+
+test('renumber: AC atlama karşılaştırması origin/main kullanır (yerel main eski)', () => {
+  const dir = project();
+  const bare = withOrigin(dir);
+  git(dir, 'checkout', '-q', '-b', 'cr/016-indirim');
+  write(dir, 'docs/analysis/cr/CR-016-b.md', '# CR-016 — B İşi\n\nDurum: Onaylandı\n\n- AC-016-01\n- AC-016-02\n');
+  write(dir, 'tests/a.test.js', '// AC-016-01 B\n// AC-016-02 B\n');
+  writeIndex(dir, ['| CR-016 | B İşi | Onaylandı | 2026-12-13 | |']);
+  commitAll(dir, 'b işi');
+  // A aynı test dosyasına kendi AC-016-01'ini ekleyip ana sürüme gönderir.
+  const a = cloneOf(bare, 'a');
+  write(a, 'docs/analysis/cr/CR-016-a.md', '# CR-016 — A İşi\n\nDurum: Onaylandı\n\n- AC-016-01\n');
+  write(a, 'tests/a.test.js', '// AC-016-01 A\n');
+  writeIndex(a, ['| CR-016 | A İşi | Onaylandı | 2026-12-13 | |']);
+  commitAll(a, 'a işi');
+  git(a, 'push', '-q', 'origin', 'main');
+  git(dir, 'fetch', '-q', 'origin');
+
+  const r = sdlc(dir, 'renumber');
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(out.skippedAcIds, [{ file: 'tests/a.test.js', ids: ['AC-016-01'] }]);
+  assert.equal(read(dir, 'tests/a.test.js'), '// AC-016-01 B\n// AC-016ma-02 B\n');
+  assert.equal(
+    r.stderr.trim(),
+    'Uyarı: şu dosyalarda ana sürümde de bulunan kimlikler değiştirilmedi; elle kontrol edin: tests/a.test.js (AC-016-01)',
+  );
+  assert.match(read(dir, 'docs/analysis/cr/CR-016ma-b.md'), /^# CR-016ma — B İşi$/m);
 });
 
 test('replaceIndexRow: birden çok satır ve eşleşen başlık yoksa hata verir', () => {

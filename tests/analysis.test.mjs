@@ -160,6 +160,19 @@ test('upsertIndexRow: kişi kodlu satır eklenir/güncellenir, eski satıra doku
   assert.match(updated, /^\| CR-016 \| Eski \| Taslak \| 2026-12-01 \| \|$/m);
 });
 
+test('upsertIndexRow: aynı kimlikli satırlar başlıkla seçilir; eşleşme yoksa hata', () => {
+  const header = '# Index\n\n| No | Başlık | Durum | Tarih | Etkilenen modüller |\n|---|---|---|---|---|\n';
+  const index = `${header}| CR-016 | Rapor | Onaylandı | 2026-12-13 | |\n| CR-016 | İndirim | Onaylandı | 2026-12-13 | |\n`;
+  const updated = upsertIndexRow(index, { nnn: '016', title: 'İndirim', status: 'Geliştirmede', date: '2026-12-14' });
+  assert.match(updated, /^\| CR-016 \| Rapor \| Onaylandı \| 2026-12-13 \| \|$/m);
+  assert.match(updated, /^\| CR-016 \| İndirim \| Geliştirmede \| 2026-12-14 \| \|$/m);
+  assert.equal((updated.match(/^\| CR-016 /gm) || []).length, 2);
+  assert.throws(
+    () => upsertIndexRow(index, { nnn: '016', title: 'Başka', status: 'Geliştirmede', date: 'd' }),
+    { message: "INDEX'te CR-016 satırı belirsiz; INDEX'i elle düzeltin." },
+  );
+});
+
 test('APPROVED_STATUSES', () => {
   assert.deepEqual([...APPROVED_STATUSES], ['Onaylandı', 'Geliştirmede', 'Önizlemede', 'Canlıda (dev)']);
 });
