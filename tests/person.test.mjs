@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { makeTempRepo, git } from './helpers.mjs';
 import { initProject } from '../lib/init.mjs';
 import { upsertIndexRow } from '../lib/analysis.mjs';
-import { codeOwners, codeTakenMsg, isValidCode, noCodeMsg, suggestCode } from '../lib/person.mjs';
+import {
+  INVALID_CODE_MSG, codeOwners, codeTakenMsg, isValidCode, noCodeMsg, suggestCode,
+} from '../lib/person.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'sdlc.mjs');
 const sdlc = (cwd, ...args) => spawnSync('node', [BIN, ...args], { cwd, encoding: 'utf8' });
@@ -26,6 +28,38 @@ const commitAll = (dir, msg = 'x') => {
   git(dir, 'add', '-A');
   git(dir, 'commit', '-qm', msg);
 };
+
+const USER_NAME_MSG = 'git user.name ayarlı değil. Önce: git config user.name "Adınız"';
+
+// fn çalışırken yapılan gerçek git süreçlerini GIT_TRACE ile sayar.
+function countGitCalls(fn) {
+  const trace = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-trace-')), 'trace.log');
+  const previous = process.env.GIT_TRACE;
+  process.env.GIT_TRACE = trace;
+  try {
+    fn();
+  } finally {
+    if (previous === undefined) delete process.env.GIT_TRACE;
+    else process.env.GIT_TRACE = previous;
+  }
+  let text = '';
+  try {
+    text = fs.readFileSync(trace, 'utf8');
+  } catch {
+    return 0;
+  }
+  return text.split(/\r?\n/).filter((line) => line.includes('trace: built-in: git ')).length;
+}
+
+// Reddedilen new-* çağrısı dal, dosya ve çalışma ağacı bırakmamalı.
+function assertRefusedOnBranch(dir, cmd, expectedMsg) {
+  const r = sdlc(dir, cmd, '--title', 'Deneme');
+  assert.equal(r.status, 1, `${cmd}: ${r.stdout}`);
+  assert.equal(r.stderr.trim(), expectedMsg, cmd);
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'ozellik/x', cmd);
+  assert.equal(git(dir, 'branch', '--list', 'cr/*', 'brd/*', 'bf/*').trim(), '', cmd);
+  assert.equal(git(dir, 'status', '--porcelain').trim(), '', cmd);
+}
 
 // Baseline doldurulmuş, iş açılabilen proje; user.name varsayılanı Mustafa Atalar.
 function project({ name = 'Mustafa Atalar' } = {}) {
@@ -75,6 +109,39 @@ test('codeOwners: çalışma ağacı, yerel ve uzak dalları tarar', () => {
   assert.ok(owners.get('uk')?.has('Uzak Kisi'), 'uzak dal taranmalı');
 });
 
+test('codeOwners: çok sayıda dalda sınırlı git çağrısı kullanır; uzak dalı da tarar', () => {
+  const dir = project();
+  // Otuz yerel dal, her birinde tek doküman; sahiplik taraması tek geçişte yapılmalı.
+  const codes = [];
+  for (let i = 0; i < 30; i += 1) {
+    const code = String.fromCharCode(97 + (i % 26)) + String.fromCharCode(97 + Math.floor(i / 26));
+    codes.push(code);
+    const branch = `cr/${100 + i}-dal`;
+    git(dir, 'checkout', '-q', '-b', branch, 'main');
+    write(dir, `docs/analysis/cr/CR-${100 + i}-dal.md`, `# CR-${100 + i} — Dal\n\nDurum: Taslak\nAçan: Kisi ${code} (${code})\n`);
+    commitAll(dir, `dal ${i}`);
+  }
+  git(dir, 'checkout', '-q', 'main');
+
+  // Son dal yalnız uzakta kalsın: yerel dal ve uzak izi yok, iz origin'den gelmeli.
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-bare-'));
+  git(bare, 'init', '--bare', '-b', 'main');
+  git(dir, 'remote', 'add', 'origin', bare);
+  const remoteBranch = `cr/${100 + 29}-dal`;
+  git(dir, 'push', '-q', 'origin', remoteBranch);
+  git(dir, 'branch', '-D', remoteBranch);
+
+  let owners;
+  const calls = countGitCalls(() => {
+    owners = codeOwners(dir);
+  });
+  for (let i = 0; i < 29; i += 1) {
+    assert.ok(owners.get(codes[i])?.has(`Kisi ${codes[i]}`), `yerel dal taranmalı: ${codes[i]}`);
+  }
+  assert.ok(owners.get(codes[29])?.has(`Kisi ${codes[29]}`), 'uzak dal taranmalı');
+  assert.ok(calls <= 3, `git çağrısı sayısı sınırlı olmalı, ${calls} çağrı yaptı`);
+});
+
 test('kod: değersiz çıktı mevcut ve önerilen kodu verir', () => {
   const dir = project();
   assert.deepEqual(json(sdlc(dir, 'kod')), { code: null, suggested: 'ma', name: 'Mustafa Atalar' });
@@ -107,16 +174,77 @@ test('kod --set: başka adla kullanılan kod reddedilir, aynı adla serbest', ()
 
 test('new-cr: kod ayarlı değilken birebir hata; dal ve dosya bırakmaz', () => {
   const dir = project();
-  const before = git(dir, 'branch', '--show-current').trim();
+  git(dir, 'checkout', '-q', '-b', 'ozellik/x');
   const r = sdlc(dir, 'new-cr', '--title', 'X');
 
   assert.equal(r.status, 1);
   assert.equal(r.stdout, '');
   assert.equal(r.stderr, `${noCodeMsg('ma')}\n`);
-  assert.equal(git(dir, 'branch', '--show-current').trim(), before);
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'ozellik/x');
   assert.equal(git(dir, 'branch', '--list', 'cr/*').trim(), '');
   assert.equal(git(dir, 'status', '--porcelain').trim(), '');
   assert.equal(fs.existsSync(path.join(dir, 'docs', 'analysis', 'cr', 'CR-001ma-x.md')), false);
+});
+
+test('new-cr: öneri üretilemeyen adda mesajda <kod> yer tutucusu görünür', () => {
+  const dir = project({ name: 'X' });
+  const r = sdlc(dir, 'new-cr', '--title', 'X');
+
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, `${noCodeMsg('<kod>')}\n`);
+  assert.doesNotMatch(r.stderr, /null/);
+});
+
+test('new-cr: sahiplik taramasından önce fetch eder; başlangıç dalında kalır', () => {
+  const dir = project();
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'sdlc-bare-'));
+  git(bare, 'init', '--bare', '-b', 'main');
+  git(dir, 'remote', 'add', 'origin', bare);
+  git(dir, 'push', '-q', '-u', 'origin', 'main');
+
+  // Doküman yalnız uzak dalda; klon onu henüz fetch etmemiş.
+  git(dir, 'checkout', '-q', '-b', 'cr/020-eski');
+  write(dir, 'docs/analysis/cr/CR-020-eski.md', '# CR-020 — Eski\n\nDurum: Onaylandı\nAçan: Tuğrul Bey (tb)\n');
+  commitAll(dir, 'eski iş');
+  git(dir, 'push', '-q', 'origin', 'cr/020-eski');
+  git(dir, 'checkout', '-q', 'main');
+  git(dir, 'branch', '-D', 'cr/020-eski');
+  git(dir, 'update-ref', '-d', 'refs/remotes/origin/cr/020-eski');
+  git(dir, 'config', 'sdlc.kod', 'tb');
+  git(dir, 'checkout', '-q', '-b', 'ozellik/x');
+
+  const r = sdlc(dir, 'new-cr', '--title', 'Yeni');
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.trim(), codeTakenMsg('tb', 'Tuğrul Bey'));
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'ozellik/x');
+  assert.equal(git(dir, 'branch', '--list', 'cr/*').trim(), '');
+  assert.equal(git(dir, 'status', '--porcelain').trim(), '');
+  assert.equal(fs.existsSync(path.join(dir, 'docs', 'analysis', 'cr', 'CR-001tb-yeni.md')), false);
+});
+
+test('new-*: user.name yokken reddeder ve dalı değiştirmez', () => {
+  const dir = project();
+  git(dir, 'config', 'user.name', '');
+  git(dir, 'checkout', '-q', '-b', 'ozellik/x');
+  for (const cmd of ['new-cr', 'new-bf', 'new-brd']) assertRefusedOnBranch(dir, cmd, USER_NAME_MSG);
+});
+
+test('new-*: başka kişinin koduyla reddeder ve dalı değiştirmez', () => {
+  const dir = project();
+  write(dir, 'docs/analysis/cr/CR-015-eski.md', '# CR-015 — Eski\n\nDurum: Onaylandı\nAçan: Tuğrul Bey (tb)\n');
+  commitAll(dir, 'eski iş');
+  git(dir, 'config', 'sdlc.kod', 'tb');
+  git(dir, 'checkout', '-q', '-b', 'ozellik/x');
+  for (const cmd of ['new-cr', 'new-bf', 'new-brd']) {
+    assertRefusedOnBranch(dir, cmd, codeTakenMsg('tb', 'Tuğrul Bey'));
+  }
+});
+
+test('new-*: elle bozulmuş sdlc.kod değerini reddeder ve dalı değiştirmez', () => {
+  const dir = project();
+  git(dir, 'config', 'sdlc.kod', 'M1');
+  git(dir, 'checkout', '-q', '-b', 'ozellik/x');
+  for (const cmd of ['new-cr', 'new-bf', 'new-brd']) assertRefusedOnBranch(dir, cmd, INVALID_CODE_MSG);
 });
 
 test('new-cr: kişi kodlu kimlik, dal, doküman, Açan satırı ve INDEX', () => {
@@ -134,6 +262,20 @@ test('new-cr: kişi kodlu kimlik, dal, doküman, Açan satırı ve INDEX', () =>
   assert.match(doc, /^# CR-001ma — Sipariş İndirimi$/m);
   assert.match(doc, /^Durum: Taslak\nAçan: Mustafa Atalar \(ma\)$/m);
   assert.match(read(dir, 'docs/analysis/INDEX.md'), /^\| CR-001ma \| Sipariş İndirimi \| Taslak \| \d{4}-\d{2}-\d{2} \|/m);
+});
+
+test('new-cr: şablondaki Açan satırı doldurulur, ikinci satır eklenmez', () => {
+  const dir = project();
+  const tplRel = 'docs/analysis/cr/_SABLON.md';
+  write(dir, tplRel, read(dir, tplRel).replace(/^Durum: Taslak$/m, 'Durum: Taslak\nAçan: (eski)'));
+  commitAll(dir, 'şablon');
+  git(dir, 'config', 'sdlc.kod', 'ma');
+
+  const r = json(sdlc(dir, 'new-cr', '--title', 'Deneme'));
+  const doc = read(dir, r.docPath);
+  assert.equal(doc.match(/^Açan:/gm)?.length, 1);
+  assert.match(doc, /^Durum: Taslak\nAçan: Mustafa Atalar \(ma\)$/m);
+  assert.doesNotMatch(doc, /\(eski\)/);
 });
 
 test('new-bf: kişi kodlu kimlik, Açan satırı ve INDEX', () => {

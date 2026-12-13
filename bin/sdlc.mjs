@@ -308,18 +308,20 @@ function openWorkItem(cwd, kind, title, { baseline = false } = {}) {
   const slug = slugify(title);
   if (!slug) fail('Başlıktan geçerli bir ad üretilemedi. Harf veya rakam içeren bir başlık verin.');
   // Kişi kodu ve sahibi main'e geçmeden denetlenir: hata kullanıcıyı başladığı dalda bırakır.
+  // Fetch sahiplik taramasından önce yapılır (uzak dallar görülsün), yine de hiçbir checkout'tan önce.
   const name = userName(root);
   if (!name) fail(USER_NAME_MSG);
   const code = readCode(root);
   if (!code) fail(noCodeMsg(suggestCode(name)));
   if (!isValidCode(code)) fail(INVALID_CODE_MSG);
-  const owners = codeOwners(root).get(code);
-  const otherOwner = owners ? [...owners].find((owner) => owner !== name) : undefined;
-  if (otherOwner !== undefined) fail(codeTakenMsg(code, otherOwner));
   requireCleanTree(root);
 
   const origin = hasOrigin(root);
   if (origin) gitRun(root, ['fetch', '--quiet', 'origin']);
+  const owners = codeOwners(root).get(code);
+  const otherOwner = owners ? [...owners].find((owner) => owner !== name) : undefined;
+  if (otherOwner !== undefined) fail(codeTakenMsg(code, otherOwner));
+
   const startBranch = currentBranch(root);
   git(root, 'checkout', 'main');
   if (origin && hasOriginMain(root)) {
@@ -347,6 +349,7 @@ function openWorkItem(cwd, kind, title, { baseline = false } = {}) {
     .replaceAll('{{BASLIK}}', () => title);
   const acan = `${name} (${code})`;
   if (md.includes('{{ACAN}}')) md = md.replaceAll('{{ACAN}}', () => acan);
+  else if (/^Açan:/m.test(md)) md = md.replace(/^Açan:.*$/m, () => `Açan: ${acan}`);
   else md = md.replace(/^Durum:.*$/m, (line) => `${line}\nAçan: ${acan}`);
   fs.mkdirSync(path.join(root, ...dir.split('/')), { recursive: true });
   fs.writeFileSync(path.join(root, ...docRel.split('/')), md);
