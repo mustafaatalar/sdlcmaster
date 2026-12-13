@@ -10,6 +10,7 @@ import {
   WORK_KINDS,
   baselineIsTemplate,
   checkAcCoverage,
+  docTitle,
   hasBrd,
   hasNonSetupCr,
   markLive,
@@ -436,25 +437,28 @@ function cmdRenumber({ opts }, cwd) {
   const oldRel = rel(root, oldAbs);
   const newRel = rel(root, newAbs);
 
+  const md = fs.readFileSync(oldAbs, 'utf8');
+  const title = docTitle(md, null);
+
+  // INDEX satırı önce hesaplanır: satır başlıkla belirlenemiyorsa hiçbir dosya değiştirilmeden durulur.
+  const indexRel = 'docs/analysis/INDEX.md';
+  const indexPath = path.join(root, ...indexRel.split('/'));
+  let indexAfter = null;
+  if (fs.existsSync(indexPath)) {
+    const before = fs.readFileSync(indexPath, 'utf8');
+    try {
+      const after = replaceIndexRow(before, prefix, cr.number, to, title);
+      if (after !== before) indexAfter = after;
+    } catch (e) {
+      fail(e.message);
+    }
+  }
+
   // Önce test dosyaları (doküman hariç), sonra doküman: doküman testPaths altındaysa çift işlenmez.
   const changedFiles = replaceAcIdsInFiles(root, loadConfig(root).testPaths, cr.number, to, { exclude: [oldAbs] });
   git(root, 'mv', oldRel, newRel);
-
-  const md = fs.readFileSync(newAbs, 'utf8');
-  const title = /^# .*? — (.+)$/m.exec(md)?.[1].trim() ?? null;
   fs.writeFileSync(newAbs, replaceAcIds(replaceHeading(md, prefix, cr.number, to), cr.number, to));
-
-  const indexRel = 'docs/analysis/INDEX.md';
-  const indexPath = path.join(root, ...indexRel.split('/'));
-  let indexChanged = false;
-  if (fs.existsSync(indexPath)) {
-    const before = fs.readFileSync(indexPath, 'utf8');
-    const after = replaceIndexRow(before, prefix, cr.number, to, title);
-    if (after !== before) {
-      fs.writeFileSync(indexPath, after);
-      indexChanged = true;
-    }
-  }
+  if (indexAfter !== null) fs.writeFileSync(indexPath, indexAfter);
 
   git(root, 'add', '-A');
   git(root, 'commit', '-m', `chore: ${prefix}-${cr.number} → ${prefix}-${to} (renumber)`);
@@ -470,7 +474,8 @@ function cmdRenumber({ opts }, cwd) {
     branch: newBranch,
     oldBranch: branch,
     docPath: newRel,
-    changedFiles: [...new Set([newRel, ...changedFiles, ...(indexChanged ? [indexRel] : [])])].sort(),
+    changedFiles: [...new Set([newRel, ...changedFiles, ...(indexAfter !== null ? [indexRel] : [])])].sort(),
+    pushed: false,
   };
 }
 
@@ -523,7 +528,7 @@ function cmdBfStart(_args, cwd) {
     fail(e.message);
   }
   fs.writeFileSync(state.docPath, next);
-  const title = /^# .*? — (.+)$/m.exec(md)?.[1].trim() ?? workDocSlug(state.docPath, state.prefix);
+  const title = docTitle(md, workDocSlug(state.docPath, state.prefix));
   writeIndexRow(root, { nnn: state.number, title, status: 'Geliştirmede', date, prefix: state.prefix });
   return { kind: 'bf', number: state.number, status: 'Geliştirmede', startedBy, date };
 }
@@ -569,6 +574,13 @@ function cmdMerge(_args, cwd) {
   const root = requireProject(cwd);
   const { branch, ...cr } = requireCr(root, 'Birleştirme yalnızca bir CR, BRD veya BF branch\'inden yapılabilir.');
   const md = fs.readFileSync(cr.docPath, 'utf8');
+  // Çakışma denetimi durum/onay denetimlerinden önce: kullanıcı önce renumber yönergesini görsün.
+  // Ana sürümde aynı türde, aynı tam kimlikte ama başka dosya adlı iş varsa birleştirme durur; dal değişmez.
+  const title = docTitle(md, workDocSlug(cr.docPath, cr.prefix));
+  const conflict = findMainConflict(root, { ...cr, branch, title });
+  if (conflict !== null) {
+    fail(`Ana sürümde aynı numaralı başka bir iş var (${itemId(cr)}: ${conflict.title}). Önce bu işin numarasını değiştirin: sdlc renumber`);
+  }
   const status = readStatus(md);
   if (cr.kind === 'bf' && status === 'Taslak') fail(bfMergeNotStartedMsg(cr.number));
   if (!APPROVED_STATUSES.includes(status)) {
@@ -579,11 +591,6 @@ function cmdMerge(_args, cwd) {
     fail(bfMergeNeedsApprovalMsg(cr.number));
   }
   requireCleanTree(root);
-  // Ana sürümde aynı türde, aynı tam kimlikte ama başka dosya adlı iş varsa birleştirme durur; dal değişmez.
-  const conflict = findMainConflict(root, { ...cr, branch });
-  if (conflict !== null) {
-    fail(`Ana sürümde aynı numaralı başka bir iş var (${itemId(cr)}: ${conflict.title}). Önce bu işin numarasını değiştirin: sdlc renumber`);
-  }
   const config = loadConfig(root);
 
   const origin = hasOrigin(root);

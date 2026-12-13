@@ -5,9 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { makeTempRepo, git } from './helpers.mjs';
+import { makeTempRepo, git, bothDocsScenario } from './helpers.mjs';
 import { initProject } from '../lib/init.mjs';
 import { upsertIndexRow } from '../lib/analysis.mjs';
+import { replaceIndexRow } from '../lib/renumber.mjs';
 import { INVALID_CODE_MSG, noCodeMsg } from '../lib/person.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'sdlc.mjs');
@@ -91,6 +92,7 @@ test('renumber: doküman, başlık, AC kimlikleri, INDEX ve dal adı tek commit 
     oldBranch: 'cr/016-indirim',
     docPath: NEW_DOC,
     changedFiles: ['docs/analysis/INDEX.md', NEW_DOC, 'tests/a.test.js'],
+    pushed: false,
   });
   assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016ma-indirim');
   assert.equal(fs.existsSync(path.join(dir, OLD_DOC)), false);
@@ -122,6 +124,76 @@ test('renumber: doküman, başlık, AC kimlikleri, INDEX ve dal adı tek commit 
   assert.equal(Number(git(dir, 'rev-list', '--count', 'HEAD').trim()), commitsBefore + 1);
   assert.equal(git(dir, 'log', '-1', '--format=%s').trim(), 'chore: CR-016 → CR-016ma (renumber)');
   assert.equal(git(dir, 'status', '--porcelain').trim(), '');
+});
+
+// --- Birleştirme sonrası iki doküman: A ana sürümden, B iş dalından ---
+
+test('renumber: main birleştirilmiş dalda kendi dokümanını ve testlerini yeniler', () => {
+  const dir = project();
+  bothDocsScenario(dir);
+  const aDocBefore = read(dir, 'docs/analysis/cr/CR-016-a.md');
+  const aTestBefore = read(dir, 'tests/a.test.js');
+  const indexBefore = read(dir, 'docs/analysis/INDEX.md');
+  const aRow = indexBefore.split('\n').find((l) => l.startsWith('| CR-016 |') && l.includes('A İşi'));
+  const bRow = indexBefore.split('\n').find((l) => l.startsWith('| CR-016 |') && l.includes('B İşi'));
+  assert.ok(aRow, 'A INDEX satırı bulunmalı');
+  assert.ok(bRow, 'B INDEX satırı bulunmalı');
+  const commitsBefore = Number(git(dir, 'rev-list', '--count', 'HEAD').trim());
+
+  const r = json(sdlc(dir, 'renumber'));
+  assert.deepEqual(r, {
+    from: '016',
+    to: '016ma',
+    branch: 'cr/016ma-b',
+    oldBranch: 'cr/016-b',
+    docPath: 'docs/analysis/cr/CR-016ma-b.md',
+    changedFiles: ['docs/analysis/INDEX.md', 'docs/analysis/cr/CR-016ma-b.md', 'tests/b.test.js'],
+    pushed: false,
+  });
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016ma-b');
+  // A'nın ana sürümden gelen dokümanı ve testi değişmez.
+  assert.equal(read(dir, 'docs/analysis/cr/CR-016-a.md'), aDocBefore);
+  assert.equal(read(dir, 'tests/a.test.js'), aTestBefore);
+  // B'nin testi ve dokümanı yeni kimliğe geçer.
+  assert.equal(read(dir, 'tests/b.test.js'), '// AC-016ma-01\n// AC-016ma-02\n');
+  const newDoc = read(dir, 'docs/analysis/cr/CR-016ma-b.md');
+  assert.match(newDoc, /^# CR-016ma — B İşi$/m);
+  assert.match(newDoc, /AC-016ma-01/);
+  assert.match(newDoc, /AC-016ma-02/);
+  const afterRows = read(dir, 'docs/analysis/INDEX.md').split('\n');
+  assert.ok(afterRows.includes(aRow), 'A satırı aynı kalmalı');
+  assert.ok(afterRows.includes(bRow.replace('| CR-016 |', '| CR-016ma |')), 'B satırı yeni kimliğe geçmeli');
+  assert.equal(afterRows.filter((l) => l.startsWith('| CR-016 |')).length, 1);
+  assert.equal(Number(git(dir, 'rev-list', '--count', 'HEAD').trim()), commitsBefore + 1);
+  assert.equal(git(dir, 'status', '--porcelain').trim(), '');
+});
+
+test('status: main birleştirilmiş iş dalı kendi dokümanını gösterir', () => {
+  const dir = project();
+  bothDocsScenario(dir, { bStatus: 'Geliştirmede' });
+
+  const s = json(sdlc(dir, 'status'));
+  assert.equal(s.branch, 'cr/016-b');
+  assert.equal(s.cr.docPath, 'docs/analysis/cr/CR-016-b.md');
+  assert.equal(s.cr.status, 'Geliştirmede');
+});
+
+test('renumber: INDEX satırı başlıkla belirlenemiyorsa elle düzeltme ister', () => {
+  const dir = project();
+  bothDocsScenario(dir);
+  const indexRel = 'docs/analysis/INDEX.md';
+  write(dir, indexRel, read(dir, indexRel).replace('| CR-016 | B İşi |', '| CR-016 | C İşi |'));
+  commitAll(dir, 'INDEX başlığı karıştı');
+  const headBefore = git(dir, 'rev-parse', 'HEAD').trim();
+
+  const r = sdlc(dir, 'renumber');
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.equal(r.stderr.trim(), "INDEX'te CR-016 satırı belirsiz; INDEX'i elle düzeltin.");
+  assert.equal(git(dir, 'rev-parse', 'HEAD').trim(), headBefore);
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016-b');
+  assert.equal(git(dir, 'status', '--porcelain').trim(), '');
+  assert.equal(fs.existsSync(path.join(dir, 'docs/analysis/cr/CR-016-b.md')), true);
 });
 
 test('renumber: hedef kimlik kullanılıyorsa sonraki numara + kod seçilir', () => {
@@ -252,4 +324,21 @@ test('renumber: dal yeniden adlandırılır ve upstream bağı kaldırılır', (
   assert.notEqual(upstream.status, 0, 'upstream bağı kaldırılmalı');
   // Eski uzak dal silinmez (silme kararı kullanıcıya sorulur).
   assert.match(git(bare, 'branch').trim(), /cr\/016-indirim/);
+});
+
+test('replaceIndexRow: birden çok satır ve eşleşen başlık yoksa hata verir', () => {
+  const index = [
+    '# İş Analizleri Dizini',
+    '',
+    '| No | Başlık | Durum | Tarih | Etkilenen modüller |',
+    '|---|---|---|---|---|',
+    '| CR-016 | A İşi | Onaylandı | 2026-12-13 |  |',
+    '| CR-016 | C İşi | Onaylandı | 2026-12-13 |  |',
+    '',
+  ].join('\n');
+
+  assert.throws(
+    () => replaceIndexRow(index, 'CR', '016', '016ma', 'B İşi'),
+    { message: "INDEX'te CR-016 satırı belirsiz; INDEX'i elle düzeltin." },
+  );
 });

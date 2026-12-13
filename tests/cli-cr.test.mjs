@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { makeTempRepo, git } from './helpers.mjs';
+import { makeTempRepo, git, addIndexRow, bothDocsScenario, crDocText } from './helpers.mjs';
 import { initProject } from '../lib/init.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'sdlc.mjs');
@@ -427,6 +427,42 @@ test('merge: CR-016 ile CR-016ma aynı iş sayılmaz', () => {
   const r = json(sdlc(dir, 'merge'));
   assert.equal(r.merged, true);
   assert.equal(r.number, '016ma');
+});
+
+test('merge: main birleştirilmiş iki doküman varken çakışmayı onay denetiminden önce bildirir', () => {
+  const dir = project();
+  bothDocsScenario(dir, { aStatus: 'Canlıda (dev)', bStatus: 'Taslak' });
+  const mainBefore = git(dir, 'rev-parse', 'main').trim();
+
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.equal(r.stderr.trim(), 'Ana sürümde aynı numaralı başka bir iş var (CR-016: A İşi). Önce bu işin numarasını değiştirin: sdlc renumber');
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016-b');
+  assert.equal(git(dir, 'rev-parse', 'main').trim(), mainBefore);
+  assert.equal(git(dir, 'status', '--porcelain').trim(), '');
+});
+
+test('merge: aynı dosya adlı işte INDEX başlığı farklıysa çakışmayı bildirir', () => {
+  const dir = project();
+  const docRel = 'docs/analysis/cr/CR-016-indirim.md';
+  const docFile = path.join(dir, ...docRel.split('/'));
+  fs.writeFileSync(docFile, crDocText('CR-016', 'A İşi', 'Canlıda (dev)', ['AC-016-01']));
+  addIndexRow(dir, '016', 'A İşi', 'Canlıda (dev)');
+  commitAll(dir, 'main işi');
+  const older = git(dir, 'rev-parse', 'HEAD~1').trim();
+  git(dir, 'checkout', '-q', '-b', 'cr/016-indirim', older);
+  fs.writeFileSync(docFile, crDocText('CR-016', 'B İşi', 'Onaylandı', ['AC-016-01']));
+  addIndexRow(dir, '016', 'B İşi', 'Onaylandı');
+  commitAll(dir, 'dal işi');
+  const mainBefore = git(dir, 'rev-parse', 'main').trim();
+
+  const r = sdlc(dir, 'merge');
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout, '');
+  assert.equal(r.stderr.trim(), 'Ana sürümde aynı numaralı başka bir iş var (CR-016: A İşi). Önce bu işin numarasını değiştirin: sdlc renumber');
+  assert.equal(git(dir, 'branch', '--show-current').trim(), 'cr/016-indirim');
+  assert.equal(git(dir, 'rev-parse', 'main').trim(), mainBefore);
 });
 
 test('CLI kökü: SDLC projesi içindeki ayrı git deposunda SDLC hazır değil', () => {
