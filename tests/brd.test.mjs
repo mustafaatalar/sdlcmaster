@@ -39,6 +39,7 @@ const HAS_ANALYSIS = "Bu projede zaten bir BRD veya CR var; yeni değişiklikler
 function freshProject() {
   const dir = makeTempRepo();
   initProject(dir, { name: 'deneme', testCommand: 'node -e ""' });
+  git(dir, 'config', 'sdlc.kod', 'ma');
   git(dir, 'add', '-A');
   git(dir, 'commit', '-m', 'şablonlar');
   return dir;
@@ -117,13 +118,13 @@ test('new-cr --baseline: şablon baseline\'lı projede baseline CR\'ı açılır
   const dir = freshProject();
   assert.equal(sdlc(dir, 'new-cr', '--title', 'Deneme').stderr, NO_ANALYSIS);
   const out = json(sdlc(dir, 'new-cr', '--baseline'));
-  assert.deepEqual(out, { kind: 'cr', number: '001', branch: 'cr/001-mevcut-sistem-analizi', docPath: 'docs/analysis/cr/CR-001-mevcut-sistem-analizi.md' });
-  assert.match(read(dir, out.docPath), /^# CR-001 — Mevcut sistem analizi$/m);
-  assert.match(read(dir, 'docs/analysis/INDEX.md'), /^\| CR-001 \| Mevcut sistem analizi \| Taslak \|/m);
+  assert.deepEqual(out, { kind: 'cr', number: '001ma', branch: 'cr/001ma-mevcut-sistem-analizi', docPath: 'docs/analysis/cr/CR-001ma-mevcut-sistem-analizi.md' });
+  assert.match(read(dir, out.docPath), /^# CR-001ma — Mevcut sistem analizi$/m);
+  assert.match(read(dir, 'docs/analysis/INDEX.md'), /^\| CR-001ma \| Mevcut sistem analizi \| Taslak \|/m);
 
   const other = freshProject();
   const titled = json(sdlc(other, 'new-cr', '--baseline', '--title', 'Sistem dokümanı'));
-  assert.equal(titled.branch, 'cr/001-sistem-dokumani');
+  assert.equal(titled.branch, 'cr/001ma-sistem-dokumani');
 
   const filled = freshProject();
   write(filled, 'docs/analysis/baseline/00-sistem-ozeti.md', '# Sistem Özeti\n\nSipariş sistemi.\n');
@@ -182,15 +183,15 @@ test('BRD şablonu: 12 bölüm, yer tutucular, Durum: Taslak', () => {
 
 // --- CLI ---
 
-test('new-brd: boş SDLC projede brd/001, doküman ve INDEX BRD-001; ikinci new-brd reddedilir', () => {
+test('new-brd: boş SDLC projede brd/001ma, doküman ve INDEX BRD-001ma; ikinci new-brd reddedilir', () => {
   const dir = freshProject();
   const a = json(sdlc(dir, 'new-brd', '--title', 'Yelken Eğitim'));
-  assert.deepEqual(a, { kind: 'brd', number: '001', branch: 'brd/001-yelken-egitim', docPath: 'docs/analysis/brd/BRD-001-yelken-egitim.md' });
+  assert.deepEqual(a, { kind: 'brd', number: '001ma', branch: 'brd/001ma-yelken-egitim', docPath: 'docs/analysis/brd/BRD-001ma-yelken-egitim.md' });
   assert.equal(git(dir, 'branch', '--show-current').trim(), a.branch);
   const doc = read(dir, a.docPath);
-  assert.match(doc, /^# BRD-001 — Yelken Eğitim$/m);
+  assert.match(doc, /^# BRD-001ma — Yelken Eğitim$/m);
   assert.match(doc, /^Durum: Taslak$/m);
-  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BRD-001 \| Yelken Eğitim \| Taslak \| \d{4}-\d{2}-\d{2} \|/);
+  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BRD-001ma \| Yelken Eğitim \| Taslak \| \d{4}-\d{2}-\d{2} \|/);
   commitAll(dir, 'brd');
   const again = sdlc(dir, 'new-brd', '--title', 'İkinci');
   assert.equal(again.status, 1);
@@ -203,7 +204,7 @@ test('new-brd: 000 dışında CR varsa reddedilir; yalnız CR-000 varken açıl�
   write(dir, 'docs/analysis/cr/CR-000-sdlc-kurulum.md', 'Durum: Onaylandı\n');
   commitAll(dir, 'kurulum');
   git(dir, 'branch', 'cr/000-sdlc-kurulum');
-  assert.equal(json(sdlc(dir, 'new-brd', '--title', 'Ilk')).number, '001');
+  assert.equal(json(sdlc(dir, 'new-brd', '--title', 'Ilk')).number, '001ma');
   const other = freshProject();
   git(other, 'branch', 'cr/002-eski');
   const r = sdlc(other, 'new-brd', '--title', 'Ilk');
@@ -216,7 +217,7 @@ test('new-brd: projede BRD şablonu yoksa eklentinin şablonu kullanılır', () 
   fs.rmSync(path.join(dir, 'docs', 'analysis', 'brd'), { recursive: true });
   commitAll(dir, 'eski proje');
   const a = json(sdlc(dir, 'new-brd', '--title', 'Eski Proje'));
-  assert.match(read(dir, a.docPath), /^# BRD-001 — Eski Proje$/m);
+  assert.match(read(dir, a.docPath), /^# BRD-001ma — Eski Proje$/m);
 });
 
 test('new-cr: yeni projede (baseline şablon, BRD yok, CR yok) reddedilir', () => {
@@ -230,26 +231,26 @@ test('new-cr: baseline doluysa açılır', () => {
   const dir = freshProject();
   write(dir, 'docs/analysis/baseline/00-sistem-ozeti.md', '# Sistem Özeti\n\nSipariş alır.\n');
   commitAll(dir, 'baseline');
-  assert.equal(json(sdlc(dir, 'new-cr', '--title', 'Abc')).number, '001');
+  assert.equal(json(sdlc(dir, 'new-cr', '--title', 'Abc')).number, '001ma');
 });
 
-test('new-cr: BRD varken CR-002 olur', () => {
+test('new-cr: BRD varken CR-002ma olur', () => {
   const dir = freshProject();
   json(sdlc(dir, 'new-brd', '--title', 'Ilk'));
   commitAll(dir, 'brd');
   git(dir, 'checkout', 'main');
   const r = json(sdlc(dir, 'new-cr', '--title', 'Degisiklik'));
-  assert.deepEqual(r, { kind: 'cr', number: '002', branch: 'cr/002-degisiklik', docPath: 'docs/analysis/cr/CR-002-degisiklik.md' });
+  assert.deepEqual(r, { kind: 'cr', number: '002ma', branch: 'cr/002ma-degisiklik', docPath: 'docs/analysis/cr/CR-002ma-degisiklik.md' });
 });
 
-test('new-cr: uzak yalnız brd/003-z varken 004 verir', () => {
+test('new-cr: uzak yalnız brd/003-z varken 004ma verir', () => {
   const dir = freshProject();
   withOrigin(dir);
   git(dir, 'checkout', '-b', 'brd/003-z');
   git(dir, 'push', 'origin', 'brd/003-z');
   git(dir, 'checkout', 'main');
   git(dir, 'branch', '-D', 'brd/003-z');
-  assert.equal(json(sdlc(dir, 'new-cr', '--title', 'Yeni')).number, '004');
+  assert.equal(json(sdlc(dir, 'new-cr', '--title', 'Yeni')).number, '004ma');
 });
 
 test('brd/ akışı: kapılar, approve, set-status, status, ac-check, merge', () => {
@@ -259,27 +260,27 @@ test('brd/ akışı: kapılar, approve, set-status, status, ac-check, merge', ()
 
   const edit = runHook(GUARD_EDIT, { cwd: dir, hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: src } });
   assert.equal(edit.code, 2);
-  assert.match(edit.stderr, /BRD-001 analizi henüz onaylanmadı/);
+  assert.match(edit.stderr, /BRD-001ma analizi henüz onaylanmadı/);
 
   write(dir, 'src/a.js', 'x\n');
   const commit = runHook(GUARD_COMMIT, { cwd: dir, tool_name: 'Bash', tool_input: { command: 'git add -A && git commit -m x' } });
   assert.equal(commit.code, 2);
-  assert.match(commit.stderr, /BRD-001 analizi henüz onaylanmadı/);
+  assert.match(commit.stderr, /BRD-001ma analizi henüz onaylanmadı/);
   fs.rmSync(path.join(dir, 'src'), { recursive: true });
 
   const start = runHook(SESSION_START, { cwd: dir, hook_event_name: 'SessionStart' });
-  assert.match(start.stdout, /Aktif iş: BRD-001 — durum: Taslak/);
+  assert.match(start.stdout, /Aktif iş: BRD-001ma — durum: Taslak/);
 
   const ap = json(sdlc(dir, 'approve'));
   assert.equal(ap.kind, 'brd');
-  assert.equal(ap.number, '001');
+  assert.equal(ap.number, '001ma');
   assert.equal(ap.status, 'Onaylandı');
-  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BRD-001 \| Ilk \| Onaylandı \|/);
+  assert.match(read(dir, 'docs/analysis/INDEX.md'), /\| BRD-001ma \| Ilk \| Onaylandı \|/);
   assert.equal(runHook(GUARD_EDIT, { cwd: dir, hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: src } }).code, 0);
 
-  assert.deepEqual(json(sdlc(dir, 'set-status', '--status', 'Geliştirmede')), { kind: 'brd', number: '001', status: 'Geliştirmede' });
+  assert.deepEqual(json(sdlc(dir, 'set-status', '--status', 'Geliştirmede')), { kind: 'brd', number: '001ma', status: 'Geliştirmede' });
   assert.deepEqual(json(sdlc(dir, 'status')).cr, {
-    kind: 'brd', prefix: 'BRD', number: '001', docPath: 'docs/analysis/brd/BRD-001-ilk.md', status: 'Geliştirmede',
+    kind: 'brd', prefix: 'BRD', number: '001ma', docPath: 'docs/analysis/brd/BRD-001ma-ilk.md', status: 'Geliştirmede',
   });
   assert.equal(json(sdlc(dir, 'ac-check')).kind, 'brd');
 
@@ -287,7 +288,7 @@ test('brd/ akışı: kapılar, approve, set-status, status, ac-check, merge', ()
   const m = json(sdlc(dir, 'merge'));
   assert.equal(m.merged, true);
   assert.equal(m.kind, 'brd');
-  assert.equal(m.number, '001');
+  assert.equal(m.number, '001ma');
   assert.equal(git(dir, 'branch', '--show-current').trim(), 'main');
-  assert.match(git(dir, 'log', '-1', '--format=%s').trim(), /^Merge branch 'brd\/001-ilk' \(BRD-001\)$/);
+  assert.match(git(dir, 'log', '-1', '--format=%s').trim(), /^Merge branch 'brd\/001ma-ilk' \(BRD-001ma\)$/);
 });

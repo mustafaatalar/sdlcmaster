@@ -58,6 +58,16 @@ import {
   setDesignStatus,
 } from '../lib/design.mjs';
 import { openFile } from '../lib/open.mjs';
+import {
+  INVALID_CODE_MSG,
+  codeOwners,
+  codeTakenMsg,
+  isValidCode,
+  noCodeMsg,
+  readCode,
+  suggestCode,
+  writeCode,
+} from '../lib/person.mjs';
 import { approvalError, crState } from '../lib/cr.mjs';
 import { DockerError, checkCompose, composeConfig, composeFile, composeRun, hasDb } from '../lib/docker.mjs';
 import { waitHealthy } from '../lib/health.mjs';
@@ -170,7 +180,7 @@ function currentCr(root) {
 
 function requireCr(root, hint) {
   const { branch, cr } = currentCr(root);
-  if (!cr) fail(`${hint} Şu anki branch: ${branch ?? '(yok)'}. Bir CR, BRD veya BF branch'ine (cr/NNN-ad, brd/NNN-ad ya da bf/NNN-ad) geçin.`);
+  if (!cr) fail(`${hint} Şu anki branch: ${branch ?? '(yok)'}. Bir CR, BRD veya BF branch'ine (cr/NNN-ad, brd/NNN-ad ya da bf/NNN-ad; kişi kodlu: cr/016ma-ad) geçin.`);
   return { branch, ...cr };
 }
 
@@ -297,6 +307,15 @@ function openWorkItem(cwd, kind, title, { baseline = false } = {}) {
   if (!title) fail(`--title zorunlu. Örnek: sdlc new-${kind} --title "${TITLE_EXAMPLES[kind]}"`);
   const slug = slugify(title);
   if (!slug) fail('Başlıktan geçerli bir ad üretilemedi. Harf veya rakam içeren bir başlık verin.');
+  // Kişi kodu ve sahibi main'e geçmeden denetlenir: hata kullanıcıyı başladığı dalda bırakır.
+  const name = userName(root);
+  if (!name) fail(USER_NAME_MSG);
+  const code = readCode(root);
+  if (!code) fail(noCodeMsg(suggestCode(name)));
+  if (!isValidCode(code)) fail(INVALID_CODE_MSG);
+  const owners = codeOwners(root).get(code);
+  const otherOwner = owners ? [...owners].find((owner) => owner !== name) : undefined;
+  if (otherOwner !== undefined) fail(codeTakenMsg(code, otherOwner));
   requireCleanTree(root);
 
   const origin = hasOrigin(root);
@@ -318,16 +337,21 @@ function openWorkItem(cwd, kind, title, { baseline = false } = {}) {
     }
     fail(blocked);
   }
-  const number = nextCrNumber(root, branches);
-  const branch = `${branchPrefix}/${number}-${slug}`;
+  const identity = `${nextCrNumber(root, branches)}${code}`;
+  const branch = `${branchPrefix}/${identity}-${slug}`;
   git(root, 'checkout', '-b', branch);
 
-  const docRel = `${dir}/${prefix}-${number}-${slug}.md`;
-  const md = workTemplate(root, kind).replaceAll('{{NNN}}', () => number).replaceAll('{{BASLIK}}', () => title);
+  const docRel = `${dir}/${prefix}-${identity}-${slug}.md`;
+  let md = workTemplate(root, kind)
+    .replaceAll('{{NNN}}', () => identity)
+    .replaceAll('{{BASLIK}}', () => title);
+  const acan = `${name} (${code})`;
+  if (md.includes('{{ACAN}}')) md = md.replaceAll('{{ACAN}}', () => acan);
+  else md = md.replace(/^Durum:.*$/m, (line) => `${line}\nAçan: ${acan}`);
   fs.mkdirSync(path.join(root, ...dir.split('/')), { recursive: true });
   fs.writeFileSync(path.join(root, ...docRel.split('/')), md);
-  writeIndexRow(root, { nnn: number, title, status: 'Taslak', date: today(), prefix });
-  return { kind, number, branch, docPath: docRel };
+  writeIndexRow(root, { nnn: identity, title, status: 'Taslak', date: today(), prefix });
+  return { kind, number: identity, branch, docPath: docRel };
 }
 
 const BASELINE_CR_TITLE = 'Mevcut sistem analizi';
@@ -344,6 +368,23 @@ function cmdNewBrd({ opts }, cwd) {
 
 function cmdNewBf({ opts }, cwd) {
   return openWorkItem(cwd, 'bf', strOpt(opts, 'title'));
+}
+
+// Kişi kodu: değersiz çıktı mevcut ve önerilen kodu verir; --set kodu depo düzeyinde yazar.
+function cmdKod({ opts }, cwd) {
+  const root = requireProject(cwd);
+  const name = userName(root);
+  if (opts.set !== undefined) {
+    const code = strOpt(opts, 'set');
+    if (!code || !isValidCode(code)) fail(INVALID_CODE_MSG);
+    if (!name) fail(USER_NAME_MSG);
+    const owners = codeOwners(root).get(code);
+    const otherOwner = owners ? [...owners].find((owner) => owner !== name) : undefined;
+    if (otherOwner !== undefined) fail(codeTakenMsg(code, otherOwner));
+    writeCode(root, code);
+    return { code, name };
+  }
+  return { code: readCode(root), suggested: suggestCode(name), name };
 }
 
 function cmdApprove(_args, cwd) {
@@ -1113,6 +1154,7 @@ export const COMMANDS = {
   'new-cr': cmdNewCr,
   'new-brd': cmdNewBrd,
   'new-bf': cmdNewBf,
+  kod: cmdKod,
   'bf-start': cmdBfStart,
   approve: cmdApprove,
   'set-status': cmdSetStatus,

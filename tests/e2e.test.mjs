@@ -64,7 +64,8 @@ test('uçtan uca: init -> CR -> onay -> commit -> ac-check -> merge', () => {
   assert.equal(git(root, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'main');
   assert.ok(fs.existsSync(path.join(root, '.sdlc', 'config.json')));
 
-  // yeni projede ilk analiz BRD'dir; mevcut sistem gibi davranmak için baseline doldurulur
+  // kişi kodu ayarlanır; yeni projede ilk analiz BRD'dir, mevcut sistem için baseline doldurulur
+  git(root, 'config', 'sdlc.kod', 'ma');
   assert.match(sdlc(root, 'new-cr', '--title', 'Deneme').stderr, /henüz iş analizi yok/);
   write(root, 'docs/analysis/baseline/00-sistem-ozeti.md', '# Sistem Özeti\n\nMevcut sistem.\n');
   git(root, 'add', '-A');
@@ -73,13 +74,13 @@ test('uçtan uca: init -> CR -> onay -> commit -> ac-check -> merge', () => {
   // yeni CR
   const nc = sdlc(root, 'new-cr', '--title', 'Deneme');
   assert.equal(nc.code, 0, nc.stderr);
-  assert.equal(git(root, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'cr/001-deneme');
+  assert.equal(git(root, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'cr/001ma-deneme');
 
   // onay öncesi kod engeli
   const src = path.join(root, 'src', 'a.js');
   const blocked = editHook(root, src);
   assert.equal(blocked.code, 2);
-  assert.match(blocked.stderr, /CR-001 analizi henüz onaylanmadı/);
+  assert.match(blocked.stderr, /CR-001ma analizi henüz onaylanmadı/);
 
   // onay
   const ap = sdlc(root, 'approve');
@@ -88,17 +89,17 @@ test('uçtan uca: init -> CR -> onay -> commit -> ac-check -> merge', () => {
 
   // kod + test + kabul kriteri
   write(root, 'src/a.js', 'export const a = 1;\n');
-  const docRel = 'docs/analysis/cr/CR-001-deneme.md';
+  const docRel = 'docs/analysis/cr/CR-001ma-deneme.md';
   const docPath = path.join(root, ...docRel.split('/'));
   const doc = fs.readFileSync(docPath, 'utf8');
   fs.writeFileSync(
     docPath,
-    doc.replace(/^- AC-NNN-01:.*$/m, '- AC-001-01: Given bir sayı, When a okunur, Then 1 döner.'),
+    doc.replace(/^- AC-NNN-01:.*$/m, '- AC-001ma-01: Given bir sayı, When a okunur, Then 1 döner.'),
   );
   write(
     root,
     'tests/a.test.mjs',
-    "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { a } from '../src/a.js';\ntest('AC-001-01 a bir döner', () => assert.equal(a, 1));\n",
+    "import { test } from 'node:test';\nimport assert from 'node:assert/strict';\nimport { a } from '../src/a.js';\ntest('AC-001ma-01 a bir döner', () => assert.equal(a, 1));\n",
   );
 
   // testler başarılıyken commit izni
@@ -114,7 +115,7 @@ test('uçtan uca: init -> CR -> onay -> commit -> ac-check -> merge', () => {
   // ac-check
   const ac = sdlc(root, 'ac-check');
   assert.equal(ac.code, 0, ac.stderr);
-  assert.deepEqual(JSON.parse(ac.stdout), { kind: 'cr', required: ['AC-001-01'], missing: [] });
+  assert.deepEqual(JSON.parse(ac.stdout), { kind: 'cr', required: ['AC-001ma-01'], missing: [] });
 
   // commit ve merge
   git(root, 'add', '-A');
@@ -122,6 +123,6 @@ test('uçtan uca: init -> CR -> onay -> commit -> ac-check -> merge', () => {
   const m1 = sdlc(root, 'merge');
   assert.equal(m1.code, 0, m1.stderr);
   assert.equal(git(root, 'rev-parse', '--abbrev-ref', 'HEAD').trim(), 'main');
-  assert.match(git(root, 'log', '-1', '--format=%s'), /^Merge branch 'cr\/001-deneme' \(CR-001\)/);
+  assert.match(git(root, 'log', '-1', '--format=%s'), /^Merge branch 'cr\/001ma-deneme' \(CR-001ma\)/);
   assert.ok(fs.existsSync(path.join(root, 'src', 'a.js')));
 });

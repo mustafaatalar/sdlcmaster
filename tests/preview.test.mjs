@@ -84,6 +84,7 @@ function stopServer(d) {
 function project({ acceptanceCommand, approve = true } = {}) {
   const dir = makeTempRepo({ sdlc: false });
   initProject(dir, { name: 'deneme', testCommand: 'node -e ""' });
+  git(dir, 'config', 'sdlc.kod', 'ma');
   const cfgPath = path.join(dir, '.sdlc', 'config.json');
   const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
   cfg.acceptanceCommand = acceptanceCommand ?? null;
@@ -109,7 +110,7 @@ const run = (cwd, d, ...args) =>
   spawnSync('node', [BIN, ...args], { cwd, encoding: 'utf8', env: { ...process.env, SDLC_DOCKER: d.bin } });
 
 const ACCEPT_OK = `node -e "process.exit(process.env.BASE_URL.startsWith('http://localhost:')?0:1)"`;
-const doc = (dir) => fs.readFileSync(path.join(dir, 'docs', 'analysis', 'cr', fs.readdirSync(path.join(dir, 'docs', 'analysis', 'cr')).find((f) => /^CR-\d{3}-x/.test(f))), 'utf8');
+const doc = (dir) => fs.readFileSync(path.join(dir, 'docs', 'analysis', 'cr', fs.readdirSync(path.join(dir, 'docs', 'analysis', 'cr')).find((f) => /^CR-\d{3}(?:[a-z]{2,4})?-x/.test(f))), 'utf8');
 
 test('CLI preview: başarılı akış, Önizlemede, build sonra up -d; override proje ağacında değil', { skip: win }, () => {
   const dir = project({ acceptanceCommand: ACCEPT_OK });
@@ -131,7 +132,7 @@ test('CLI preview: başarılı akış, Önizlemede, build sonra up -d; override 
     assert.doesNotMatch(log, /\bdown\b/);
     assert.ok(fs.existsSync(override), 'geçici override yazılmadı');
     assert.ok(!fs.existsSync(path.join(dir, '.sdlc', 'preview.override.yml')), 'override proje ağacına yazıldı');
-    assert.match(git(dir, 'log', '-1', '--format=%s').trim(), /^docs\(CR-001\): önizlemede$/);
+    assert.match(git(dir, 'log', '-1', '--format=%s').trim(), /^docs\(CR-001ma\): önizlemede$/);
     assert.equal(git(dir, 'status', '--porcelain').trim(), '');
     assert.equal(git(dir, 'rev-parse', 'HEAD').trim(), git(dir, 'rev-parse', '@{u}').trim());
   } finally {

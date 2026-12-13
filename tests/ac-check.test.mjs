@@ -75,6 +75,7 @@ test('checkAcCoverage: ikili dosya atlanır, dosya yolu doğrudan taranır, olma
 function crProject(testBody) {
   const dir = makeTempRepo();
   initProject(dir, { name: 'deneme', testCommand: 'node -e ""' });
+  git(dir, 'config', 'sdlc.kod', 'ma');
   // Mevcut sistem: baseline doldurulmuş, new-cr açılabilir.
   fs.writeFileSync(path.join(dir, 'docs', 'analysis', 'baseline', '00-sistem-ozeti.md'), '# Sistem Özeti\n\nMevcut sistem.\n');
   git(dir, 'add', '-A');
