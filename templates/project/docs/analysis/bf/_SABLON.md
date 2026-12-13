@@ -1,6 +1,7 @@
 # BF-{{NNN}} — {{BASLIK}}
 
 Durum: Taslak
+Açan: {{ACAN}}
 Tasarım onayı: Gerekmiyor
 Kullanıcı onayı: Gerekmiyor
 

@@ -90,7 +90,8 @@ Tasarım yok ve henüz ön yüz kodu yok (tipik olarak BRD onaylanıp geliştirm
 Ön yüz kodu var ama tasarım yok. Ayrı, yalnız doküman içeren bir CR'da yapılır ve hemen ana sürüme alınır.
 
 1. `node "<eklenti>/bin/sdlc.mjs" status` ile şu an bir CR veya BRD'de olup olmadığını ve branch adını not et
-   (yarım işi önce commit et). Sonra `node "<eklenti>/bin/sdlc.mjs" new-cr --title "Tasarım: mevcut ön yüz"`.
+   (yarım işi önce commit et). Sonra `node "<eklenti>/bin/sdlc.mjs" new-cr --title "Tasarım: mevcut ön yüz"`
+   ("kişi kodunuz ayarlı değil" hatasında `sdlc` skill'indeki kişi kodu adımını uygula).
 2. Ön yüz kodunu yalnız okuyarak incele: renk ve yazı değerleri (stil ve tema dosyaları, Tailwind ayarı vb.),
    bileşenler, sayfa iskeleti, tekrar eden davranışlar (onay pencereleri, mesajlar, tarih biçimi).
 3. Önce `node "<eklenti>/bin/sdlc.mjs" design-init` çalıştır (eski projede tasarım şablonları yoksa ekler;

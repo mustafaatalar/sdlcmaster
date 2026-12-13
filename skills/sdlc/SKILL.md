@@ -20,6 +20,11 @@ dille söyler, doğru skill'e geçer. `superpowers:brainstorming` yerine bu akı
   "sdlc eklentisi kurulu görünmüyor" de ve dur.
 - Sözleşme: başarıda çıkış 0 ve JSON; hatada çıkış 1 ve Türkçe hata. Hatayı kullanıcıya sade Türkçe aktar; komutu
   gösterme.
+- Kişi kodu: yeni işlerin kimliği kişinin kısa kodunu taşır (`CR-016ma`, dal `cr/016ma-ad`, kriter `AC-016ma-01`);
+  bağlantısız çalışan iki kişi böylece aynı kimliği üretmez. İş açan komut "kişi kodunuz ayarlı değil" derse
+  kullanıcıya önerilen kodu göster ("İşlerinizin numarasına eklenecek kısa kodunuz 'ma' olsun mu?"), onayla
+  `node "<eklenti>/bin/sdlc.mjs" kod --set <kod>` çalıştır ve işi yeniden aç. "Kod başka bir kişi tarafından
+  kullanılıyor" derse başka bir kod sor. Kod adınızla eşleştirilir; `git user.name` değiştiyse eski kod reddedilebilir.
 
 ## Yönlendirme
 1. `node "<eklenti>/bin/sdlc.mjs" status` çalıştır.
@@ -113,6 +118,11 @@ dille söyler, doğru skill'e geçer. `superpowers:brainstorming` yerine bu akı
      koru), commit et ve `merge` komutunu tekrar çalıştır. Kullanıcıya anlat: "Bu arada ana sürüme başka bir
      değişiklik girmiş; iki değişikliği birleştirdim, şimdi tekrar deniyorum." Kod çakışmasında korunacak davranış
      belirsizse kullanıcıya sor.
+   - Hata "Ana sürümde aynı numaralı başka bir iş var" ise (iki kişi aynı numarayı almış): önce
+     `node "<eklenti>/bin/sdlc.mjs" renumber` çalıştır (bu işin numarası kişi kodlu yeni kimliğe geçer; dosya, başlık,
+     INDEX, dal adı ve bu işin testlerindeki `AC-` kimlikleri birlikte değişir), yeni dalı `git push -u origin <dal>`
+     ile gönder, eski uzak dalı silmek için kullanıcıya sor, sonra `merge`'ü tekrar çalıştır. Kullanıcıya anlat:
+     "Bu numarayı başka bir arkadaşınız da almış; bu işin numarasını <yeni kimlik> yaptım."
 
 ## Arka plan işleri
 - Arka planda çalışan her iş (kodlama ajanı, test takımı, derleme; önizleme ve deploy hariç) yalnız şöyle başlatılır:

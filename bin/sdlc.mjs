@@ -272,7 +272,15 @@ function cmdInit({ opts }, cwd) {
   let md = fs.readFileSync(path.join(root, 'docs', 'analysis', 'cr', '_SABLON.md'), 'utf8');
   md = md.replaceAll('{{NNN}}', () => '000').replaceAll('{{BASLIK}}', () => title);
   md = md.replace(/^Bu değişiklik neden isteniyor\?.*$/m, () => 'Projeye SDLC süreç iskeletini (şablonlar, ayarlar, dersler dosyası) kurar.');
-  md = setStatus(md, 'Onaylandı', { approver: userName(root), date });
+  // Kurulum CR'ı kişi kodu gerektirmez: Açan satırı ad ve kod varsa dolar, yoksa kaldırılır; yer tutucu kalmaz.
+  const acanName = userName(root);
+  const acanCode = readCode(root);
+  if (md.includes('{{ACAN}}')) {
+    md = acanName && acanCode && isValidCode(acanCode)
+      ? md.replaceAll('{{ACAN}}', () => `${acanName} (${acanCode})`)
+      : md.replace(/^Açan: \{\{ACAN\}\}[^\r\n]*(?:\r?\n|$)/m, '');
+  }
+  md = setStatus(md, 'Onaylandı', { approver: acanName, date });
   fs.writeFileSync(crPath, md);
 
   const indexPath = path.join(root, 'docs', 'analysis', 'INDEX.md');

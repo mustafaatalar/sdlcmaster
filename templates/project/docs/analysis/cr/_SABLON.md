@@ -1,6 +1,7 @@
 # CR-{{NNN}} — {{BASLIK}}
 
 Durum: Taslak
+Açan: {{ACAN}}
 Tasarım onayı: Gerekmiyor
 
 ## 1. Özet ve iş ihtiyacı (neden)

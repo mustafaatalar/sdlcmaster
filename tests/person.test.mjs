@@ -267,7 +267,11 @@ test('new-cr: kişi kodlu kimlik, dal, doküman, Açan satırı ve INDEX', () =>
 test('new-cr: şablondaki Açan satırı doldurulur, ikinci satır eklenmez', () => {
   const dir = project();
   const tplRel = 'docs/analysis/cr/_SABLON.md';
-  write(dir, tplRel, read(dir, tplRel).replace(/^Durum: Taslak$/m, 'Durum: Taslak\nAçan: (eski)'));
+  // Eski proje şablonu benzetimi: yer tutucu yok, Açan satırı eski değerle duruyor.
+  const old = read(dir, tplRel)
+    .replace(/^Açan: \{\{ACAN\}\}\n/m, '')
+    .replace(/^Durum: Taslak$/m, 'Durum: Taslak\nAçan: (eski)');
+  write(dir, tplRel, old);
   commitAll(dir, 'şablon');
   git(dir, 'config', 'sdlc.kod', 'ma');
 

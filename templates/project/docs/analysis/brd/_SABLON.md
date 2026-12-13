@@ -1,6 +1,7 @@
 # BRD-{{NNN}} — {{BASLIK}}
 
 Durum: Taslak
+Açan: {{ACAN}}
 
 ## 1. Amaç ve iş ihtiyacı
 

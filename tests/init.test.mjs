@@ -59,6 +59,23 @@ test('CLI init: branch açar, CR-000 üretir, commit eder', () => {
   assert.match(fs.readFileSync(path.join(root, 'docs/analysis/INDEX.md'), 'utf8'), /\| CR-000 \| SDLC kurulumu \| Onaylandı \| \d{4}-\d\d-\d\d \|/);
 });
 
+test('CLI init: CR-000 içindeki {{ACAN}} kullanıcı adı ve koduyla dolar; kod yoksa satır kalkar', () => {
+  const withCode = makeTempRepo({ sdlc: false });
+  git(withCode, 'config', 'sdlc.kod', 'ma');
+  let r = sdlc(withCode, 'init', '--name', 'Deneme', '--test-command', 'npm test');
+  assert.equal(r.status, 0, r.stderr);
+  let cr = fs.readFileSync(path.join(withCode, 'docs/analysis/cr/CR-000-sdlc-kurulum.md'), 'utf8');
+  assert.doesNotMatch(cr, /\{\{ACAN\}\}/, 'CR-000 içinde yer tutucu kalmamalı');
+  assert.match(cr, /^Açan: Test Kullanici \(ma\)$/m);
+
+  const noCode = makeTempRepo({ sdlc: false });
+  r = sdlc(noCode, 'init', '--name', 'Deneme', '--test-command', 'npm test');
+  assert.equal(r.status, 0, r.stderr);
+  cr = fs.readFileSync(path.join(noCode, 'docs/analysis/cr/CR-000-sdlc-kurulum.md'), 'utf8');
+  assert.doesNotMatch(cr, /\{\{ACAN\}\}/, 'CR-000 içinde yer tutucu kalmamalı');
+  assert.doesNotMatch(cr, /^Açan:/m, 'kod yokken Açan satırı kaldırılmalı');
+});
+
 test('CLI init: eksik argüman, kirli ağaç, tekrar init ve git dışı hata verir', () => {
   const root = makeTempRepo({ sdlc: false });
   let r = sdlc(root, 'init', '--test-command', 'npm test');
